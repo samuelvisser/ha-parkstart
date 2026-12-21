@@ -8,6 +8,7 @@ from aiohttp import CookieJar
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
@@ -22,6 +23,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
+from .entity import device_info
 from .panel import async_register_panel, async_remove_panel_if_unused
 from .schedule import ScheduleManager
 from .services import async_setup_services
@@ -65,6 +67,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
     coordinator.guests = guests
     entry.async_on_unload(guests.async_unload)
 
+    # The account's device first: guests' devices hang under it.
+    dr.async_get(hass).async_get_or_create(config_entry_id=entry.entry_id, **device_info(entry))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
 
