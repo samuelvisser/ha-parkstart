@@ -43,13 +43,17 @@
           "max_duration": "Maximum parking time",
           "calendars": "Schedule calendars",
           "lookahead_days": "Look ahead in calendars",
-          "scan_interval": "Update interval"
+          "scan_interval": "Update interval",
+          "notify_services": "Notify",
+          "notify_events": "Notify about"
         },
         "data_description": {
           "default_end": "Until the end of the day, or for the duration below.",
           "max_duration": "Starting parking for longer than this is refused, so a typo can't cost much.",
           "calendars": "Every event in these calendars is a visit: its title is a guest's name as saved in ParkStart, or a licence plate. Parking starts when the visit starts and ends when it ends.",
-          "lookahead_days": "How far ahead to look for the next visit of each schedule."
+          "lookahead_days": "How far ahead to look for the next visit of each schedule.",
+          "notify_services": "Push a notification to these, for example your phones (notify.mobile_app_…).",
+          "notify_events": "Which parking events to notify about."
         }
       }
     }
@@ -59,6 +63,13 @@
       "options": {
         "end_of_day": "Until the end of the day",
         "duration": "For a fixed duration"
+      }
+    },
+    "notify_events": {
+      "options": {
+        "started": "Parking started",
+        "ended": "Parking ended",
+        "failed": "Scheduled parking could not start"
       }
     }
   },

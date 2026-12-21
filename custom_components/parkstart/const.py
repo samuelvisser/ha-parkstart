@@ -19,6 +19,9 @@ CONF_DEFAULT_DURATION: Final = "default_duration"
 CONF_CALENDARS: Final = "calendars"
 CONF_LOOKAHEAD_DAYS: Final = "lookahead_days"
 CONF_MAX_DURATION: Final = "max_duration"
+CONF_NOTIFY_SERVICES: Final = "notify_services"
+CONF_NOTIFY_EVENTS: Final = "notify_events"
+NOTIFY_EVENT_TYPES: Final = ["started", "ended", "failed"]
 
 DEFAULT_END_END_OF_DAY: Final = "end_of_day"
 DEFAULT_END_DURATION: Final = "duration"

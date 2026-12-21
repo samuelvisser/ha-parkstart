@@ -124,3 +124,21 @@ async def test_max_duration(
             blocking=True,
         )
     assert portal_state.starts == []
+
+
+async def test_notifications(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    calls = async_mock_service(hass, "notify", "mobile_app_phone")
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "notify_services": ["notify.mobile_app_phone"]}
+    )
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert calls[0].data["message"].startswith("Parking started for Visitor A (XX000X)")

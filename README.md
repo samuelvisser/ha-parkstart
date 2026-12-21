@@ -23,6 +23,7 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
 - **Arrival.** Give a guest one or more arrival devices, such as their phones as your router sees
   them. Parking starts when the first comes home and stops once all have been away for a while.
 - **ParkStart page in the sidebar** to manage guests, schedules and arrival devices.
+- **Push notifications** to the phones you pick when parking starts, ends or can't start.
 - **Sensors** for the permit balance, this month's parking cost and the number of parked cars.
 - **Triggers** for automations: *parking started*, *parking ended* and *scheduled parking could not start*.
 - Made for any municipality on ParkStart; in English and Dutch.

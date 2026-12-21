@@ -43,13 +43,17 @@
           "max_duration": "Maximale parkeerduur",
           "calendars": "Agenda's met schema's",
           "lookahead_days": "Vooruitkijken in agenda's",
-          "scan_interval": "Bijwerkinterval"
+          "scan_interval": "Bijwerkinterval",
+          "notify_services": "Melden aan",
+          "notify_events": "Melden bij"
         },
         "data_description": {
           "default_end": "Tot het einde van de dag, of de duur hieronder.",
           "max_duration": "Langer parkeren dan dit wordt geweigerd, zodat een tikfout niet veel kan kosten.",
           "calendars": "Elke afspraak in deze agenda's is een bezoek: de titel is de naam van een gast zoals in ParkStart opgeslagen, of een kenteken. Parkeren start bij het begin van het bezoek en stopt aan het einde.",
-          "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema."
+          "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema.",
+          "notify_services": "Stuur een melding naar deze, bijvoorbeeld je telefoons (notify.mobile_app_…).",
+          "notify_events": "Bij welke parkeergebeurtenissen een melding komt."
         }
       }
     }
@@ -59,6 +63,13 @@
       "options": {
         "end_of_day": "Tot het einde van de dag",
         "duration": "Een vaste duur"
+      }
+    },
+    "notify_events": {
+      "options": {
+        "started": "Parkeren gestart",
+        "ended": "Parkeren gestopt",
+        "failed": "Gepland parkeren kon niet starten"
       }
     }
   },

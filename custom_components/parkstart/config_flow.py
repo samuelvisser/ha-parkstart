@@ -33,6 +33,8 @@ from .const import (
     CONF_DEFAULT_END,
     CONF_LOOKAHEAD_DAYS,
     CONF_MAX_DURATION,
+    CONF_NOTIFY_EVENTS,
+    CONF_NOTIFY_SERVICES,
     CONF_PORTAL,
     CONF_PORTAL_URL,
     CONF_SCAN_INTERVAL,
@@ -43,6 +45,7 @@ from .const import (
     DEFAULT_MAX_DURATION_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
+    NOTIFY_EVENT_TYPES,
     PORTAL_URL_TEMPLATE,
 )
 
@@ -173,6 +176,11 @@ class ParkStartOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
+        notify_services = sorted(
+            f"notify.{name}"
+            for name in self.hass.services.async_services_for_domain("notify")
+            if name not in ("send_message", "persistent_notification")
+        )
         schema = vol.Schema(
             {
                 vol.Required(
@@ -210,6 +218,21 @@ class ParkStartOptionsFlow(OptionsFlow):
                 vol.Optional(
                     CONF_CALENDARS, default=options.get(CONF_CALENDARS, [])
                 ): EntitySelector(EntitySelectorConfig(domain="calendar", multiple=True)),
+                vol.Optional(
+                    CONF_NOTIFY_SERVICES, default=options.get(CONF_NOTIFY_SERVICES, [])
+                ): SelectSelector(
+                    SelectSelectorConfig(options=notify_services, multiple=True, custom_value=True)
+                ),
+                vol.Optional(
+                    CONF_NOTIFY_EVENTS,
+                    default=options.get(CONF_NOTIFY_EVENTS, NOTIFY_EVENT_TYPES),
+                ): SelectSelector(
+                    SelectSelectorConfig(
+                        options=NOTIFY_EVENT_TYPES,
+                        multiple=True,
+                        translation_key=CONF_NOTIFY_EVENTS,
+                    )
+                ),
                 vol.Required(
                     CONF_LOOKAHEAD_DAYS,
                     default=options.get(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS),
