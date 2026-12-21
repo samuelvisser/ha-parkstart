@@ -80,16 +80,11 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_guest_{key}"
         plate = self._plate
         entry = coordinator.config_entry
-        if plate and (
-            full := guest_name(
-                coordinator.hass, entry.options.get(CONF_NAME_TEMPLATE), plate, entry.title
-            )
-        ):
-            # The template makes the whole name, without the device's in front.
-            self._attr_has_entity_name = False
-            self._attr_name = full
-        else:
-            self._attr_name = plate.name if plate else key.split("_", 1)[-1]
+        template = entry.options.get(CONF_NAME_TEMPLATE)
+        # Home Assistant puts the device's name (the account's) in front of it.
+        self._attr_name = (
+            guest_name(coordinator.hass, template, plate, entry.title) if plate else None
+        ) or (plate.name if plate else key.split("_", 1)[-1])
 
     @property
     def _plate(self) -> Plate | None:
