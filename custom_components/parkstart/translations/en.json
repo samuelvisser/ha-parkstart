@@ -60,7 +60,7 @@
           "max_automatic_hours": "Parking started by a schedule or an arriving phone is stopped after this long.",
           "calendars": "Every event in these calendars is a visit: its title is a guest's name as saved in ParkStart, or a licence plate. Parking starts when the visit starts and ends when it ends.",
           "lookahead_days": "How far ahead to look for the next visit of each schedule.",
-          "name_template": "Optional template for the full name of each guest's switch, which HomeKit, Google Home and voice assistants use too. Variables: name (the guest's name, or the plate when it has none), label, plate and account. For example: Parking {{ name }}. Leave empty for the account name followed by the guest's name. The Home app may keep the old name of a switch it already has: remove it from HomeKit and add it again.",
+          "name_template": "Optional template for the name of each guest's switch, after the account's name that Home Assistant puts in front (rename the account's device to change that part). HomeKit, Google Home and voice assistants use the whole name. Variables: name (the guest's name, or the plate when it has none), label, plate and account. For example: {{ name }} ({{ plate }}). Leave empty for just the guest's name. The Home app may keep the old name of a switch it already has: remove it from HomeKit and add it again.",
           "sign_in_pause": "ParkStart allows one login at a time: logging in here signs you out on the website or app, and the other way round. After someone logs in elsewhere, updates wait this long before logging in again. Starting and stopping parking never waits.",
           "start_delay": "A guest switch waits this long before it really starts (paid) parking. Turn it off within this time and nothing is started. 0 starts at once. Schedules, arrivals and actions never wait.",
           "homekit_bridge": "Shows a HomeKit button for each guest on the ParkStart page, which puts the guest's switch (and the next-visit switch of their schedules) on this bridge. Leave empty to turn it off."
@@ -72,7 +72,7 @@
       }
     },
     "error": {
-      "invalid_template": "The template makes no name: check it, for example Parking {{ name }}."
+      "invalid_template": "The template makes no name: check it, for example {{ name }} ({{ plate }})."
     }
   },
   "selector": {

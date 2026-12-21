@@ -67,10 +67,11 @@ Each guest then gets an *Add to HomeKit* button (and *Remove from HomeKit* once 
 switch of their schedules, on that bridge. A bridge whose filter can't take one entity without
 changing others is left alone, with a message.
 
-Guest switches are called after the account and the guest, such as *Parking Visitor A*. An optional
-*Guest switch name* template in the options sets the whole name instead, such as `{{ name }} parking`
-(variables: `name`, `label`, `plate`, `account`). HomeKit, Google Home and voice assistants use that
-name too; the Home app may keep the old name of a switch it already has until you remove it from
+Guest switches are called after the account and the guest, such as *Parking Visitor A*: Home
+Assistant puts the account's device name in front, so rename that device to change the first part.
+An optional *Guest switch name* template in the options sets the rest, such as `{{ name }} ({{ plate }})`
+(variables: `name`, `label`, `plate`, `account`). HomeKit, Google Home and voice assistants use the
+whole name; the Home app may keep the old name of a switch it already has until you remove it from
 HomeKit and add it again.
 
 A guest switch waits 15 seconds before it really starts (paid) parking, and shows as on meanwhile,

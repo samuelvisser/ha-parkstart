@@ -287,9 +287,9 @@ async def test_name_template(hass: HomeAssistant, entry: MockConfigEntry) -> Non
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["name_template"] == "{{ name }} parks ({{ plate }})"
-    # The whole name comes from the template; the entity id stays.
+    # The name after the device's comes from the template; the entity id stays.
     state = hass.states.get("switch.parking_visitor_a")
-    assert state.name == "Visitor A parks (XX000X)"
+    assert state.name == "Parking Visitor A parks (XX000X)"
 
 
 async def test_diagnostics_hide_personal_fields(
