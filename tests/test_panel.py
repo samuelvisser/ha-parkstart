@@ -7,6 +7,7 @@ from homeassistant.setup import async_setup_component
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from .fake_portal import PortalState
+from .test_init import _portal_session
 
 
 async def test_overview_and_actions(
@@ -180,3 +181,21 @@ async def test_homekit_on_a_bridge_in_exclude_mode(hass: HomeAssistant) -> None:
     homekit.async_set_shown(hass, bridge, ["sensor.x"], True)
     assert homekit.shows(bridge, "sensor.x")
     assert homekit.shows(bridge, "switch.other")
+
+
+async def test_parked_guests_first(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A guest who is parked comes before the others, whatever the name."""
+    from datetime import timedelta
+
+    _portal_session(portal_state, timedelta(hours=1), timedelta(hours=1), plate="YY111Y")
+    assert await async_setup_component(hass, "websocket_api", {})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "parkstart/subscribe"})
+    assert (await client.receive_json())["success"]
+    account = (await client.receive_json())["event"]["accounts"][0]
+    assert [g["name"] for g in account["guests"]] == ["YY111Y", "Visitor A"]
+    assert account["guests"][0]["session"] is not None
