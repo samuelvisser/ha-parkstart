@@ -18,7 +18,9 @@ LOGIN_PAGE = f"""<html><body>
 <input name="__RequestVerificationToken" type="hidden" value="{TOKEN}">
 <input name="Email"><input name="Password" type="password">
 <input name="ShowCaptcha" type="hidden" value="{{captcha}}">
-</form></body></html>"""
+<div class="g-recaptcha" data-sitekey="x" style="display:none"></div>
+</form>
+<script src="https://www.google.com/recaptcha/api.js"></script></body></html>"""
 
 PERMIT = {
     "id": 10001,

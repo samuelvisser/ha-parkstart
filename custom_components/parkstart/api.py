@@ -37,7 +37,21 @@ _TOKEN_RE = re.compile(
 )
 _FORM_RE = re.compile(r"<form\b[^>]*>.*?</form>", re.IGNORECASE | re.DOTALL)
 _ACTION_RE = re.compile(r'\baction="([^"]*)"', re.IGNORECASE)
-_CAPTCHA_RE = re.compile(r'name="ShowCaptcha"[^>]*value="True"|g-recaptcha', re.IGNORECASE)
+# The portal's login page always carries the reCAPTCHA script and widget; only
+# the hidden ShowCaptcha field says whether it is switched on.
+_INPUT_RE = re.compile(r"<input\b[^>]*>", re.IGNORECASE)
+_SHOW_CAPTCHA_RE = re.compile(r'name\s*=\s*["\']ShowCaptcha["\']', re.IGNORECASE)
+_VALUE_TRUE_RE = re.compile(r'value\s*=\s*["\']true["\']', re.IGNORECASE)
+
+
+def captcha_required(page: str) -> bool:
+    """Whether a login page says the portal wants a captcha."""
+    return any(
+        _SHOW_CAPTCHA_RE.search(tag) and _VALUE_TRUE_RE.search(tag)
+        for tag in _INPUT_RE.findall(page)
+    )
+
+
 _PLAN_SESSION_RE = re.compile(r"planSession\.init\(\s*'(.*?)'\s*\)\s*;", re.DOTALL)
 _PLATE_CLEAN_RE = re.compile(r"[^A-Z0-9]")
 
@@ -232,7 +246,7 @@ class ParkStartClient:
                 page = await resp.text()
                 page_url = str(resp.url)
 
-            if _CAPTCHA_RE.search(page):
+            if captcha_required(page):
                 raise ParkStartCaptchaError(
                     "The portal asks for a captcha; log in once on its website first"
                 )
@@ -268,7 +282,7 @@ class ParkStartClient:
         except (aiohttp.ClientError, TimeoutError) as err:
             raise ParkStartConnectionError(f"Could not reach the portal: {err}") from err
 
-        if _CAPTCHA_RE.search(body):
+        if captcha_required(body):
             raise ParkStartCaptchaError(
                 "The portal asks for a captcha; log in once on its website first"
             )
