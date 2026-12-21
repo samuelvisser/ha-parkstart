@@ -96,7 +96,13 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
     @property
     def is_on(self) -> bool:
         plate = self._plate
-        return bool(plate and self.coordinator.running_session(plate.plate, plate.permit_id))
+        return bool(
+            plate
+            and (
+                self.coordinator.running_session(plate.plate, plate.permit_id)
+                or self.coordinator.pending_start(plate.plate)
+            )
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -109,8 +115,10 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
             for s in self.coordinator.sessions_for(plate.plate, plate.permit_id)
             if s is not running
         ]
+        pending = self.coordinator.pending_start(plate.plate)
         return {
             "license_plate": plate.plate,
+            "start_pending_until": pending.due.isoformat() if pending else None,
             "permit_id": plate.permit_id,
             "vehicle": plate.vehicle or None,
             "color": plate.color or None,
@@ -141,7 +149,8 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
         plate = self._plate
         if plate is None:
             return
-        await self.coordinator.async_start(
+        # Waits out the start delay, so a switch turned on by mistake costs nothing.
+        await self.coordinator.async_start_delayed(
             plate.plate, self.coordinator.default_end(), plate.permit_id
         )
 

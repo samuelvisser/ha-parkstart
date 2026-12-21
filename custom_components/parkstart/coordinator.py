@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
-from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -34,12 +34,14 @@ from .const import (
     CONF_MAX_MANUAL_HOURS,
     CONF_PERMIT_TYPES,
     CONF_SCAN_INTERVAL,
+    CONF_START_DELAY,
     DEFAULT_DURATION_HOURS,
     DEFAULT_END_DURATION,
     DEFAULT_END_END_OF_DAY,
     DEFAULT_MAX_AUTOMATIC_HOURS,
     DEFAULT_MAX_MANUAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
+    DEFAULT_START_DELAY_SECONDS,
     DOMAIN,
     EVENT_LIMIT_REACHED,
     EVENT_SESSION_ENDED,
@@ -96,6 +98,14 @@ class ParkStartData:
         return [plate for plates in self.plates.values() for plate in plates]
 
 
+@dataclass(slots=True)
+class PendingStart:
+    """A start from a switch that waits out the start delay."""
+
+    due: datetime
+    cancel: CALLBACK_TYPE
+
+
 class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
     """Polls one ParkStart account and carries out its actions."""
 
@@ -127,6 +137,8 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         self.session_kinds: dict[int, str] = {}
         self._pending_kind: dict[str, str] = {}
         self._limit_timer: CALLBACK_TYPE | None = None
+        # Plate -> a start that waits out the start delay, so it can still be undone.
+        self.pending_starts: dict[str, PendingStart] = {}
         self.cost_month: str = dt_util.now().strftime("%Y-%m")
         self.cost_total: float = 0.0
 
@@ -336,6 +348,19 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             if timer:
                 timer()
         self._end_timer = self._limit_timer = None
+        for pending in self.pending_starts.values():
+            pending.cancel()
+        self.pending_starts.clear()
+
+    @property
+    def start_delay(self) -> timedelta:
+        """How long a start from a switch waits before it really starts parking."""
+        seconds = self.config_entry.options.get(CONF_START_DELAY, DEFAULT_START_DELAY_SECONDS)
+        return timedelta(seconds=seconds)
+
+    def pending_start(self, plate: str) -> PendingStart | None:
+        """The start that is waiting for the plate, if any."""
+        return self.pending_starts.get(normalize_plate(plate))
 
     def default_end(self, now: datetime | None = None) -> datetime:
         """When parking ends if nobody says: end of the day, or after a fixed duration."""
@@ -441,8 +466,53 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         finally:
             await self.async_refresh()
 
+    async def async_start_delayed(
+        self, plate: str, end: datetime, permit_id: int | None = None
+    ) -> None:
+        """Start parking after the start delay, unless it is called off before.
+
+        For switches: one turned on by mistake can be turned off again within
+        the delay, and no session (and no cost) is made.
+        """
+        delay = self.start_delay
+        key = normalize_plate(plate)
+        if delay <= timedelta(0):
+            await self.async_start(plate, end, permit_id)
+            return
+        if key in self.pending_starts:
+            return
+
+        async def start(_now: datetime) -> None:
+            if self.pending_starts.get(key) is not pending:
+                return
+            try:
+                await self.async_start(plate, end, permit_id)
+            except HomeAssistantError as err:
+                _LOGGER.error("Could not start parking for %s: %s", key, err)
+            finally:
+                self.pending_starts.pop(key, None)
+                self.async_update_listeners()
+
+        pending = PendingStart(
+            due=dt_util.utcnow() + delay,
+            cancel=async_call_later(self.hass, delay, start),
+        )
+        self.pending_starts[key] = pending
+        self.async_update_listeners()
+
+    def async_cancel_pending_start(self, plate: str) -> bool:
+        """Call off a start that is still waiting. True if there was one."""
+        pending = self.pending_starts.pop(normalize_plate(plate), None)
+        if pending is None:
+            return False
+        pending.cancel()
+        self.async_update_listeners()
+        return True
+
     async def async_stop(self, plate: str, permit_id: int | None = None) -> None:
-        """Stop the plate's running session."""
+        """Stop the plate's running session, or call off its start if it still waits."""
+        if self.async_cancel_pending_start(plate):
+            _LOGGER.debug("Parking for %s called off before it started", plate)
         running = self.running_session(plate, permit_id)
         if running is None:
             return

@@ -46,6 +46,7 @@ from .const import (
     CONF_PORTAL_URL,
     CONF_SCAN_INTERVAL,
     CONF_SIGN_IN_PAUSE,
+    CONF_START_DELAY,
     DEFAULT_DURATION_HOURS,
     DEFAULT_END_END_OF_DAY,
     DEFAULT_END_OPTIONS,
@@ -54,6 +55,7 @@ from .const import (
     DEFAULT_MAX_MANUAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DEFAULT_SIGN_IN_PAUSE_MINUTES,
+    DEFAULT_START_DELAY_SECONDS,
     DOMAIN,
     PERMIT_TYPE_GUEST,
     PERMIT_TYPES,
@@ -327,6 +329,18 @@ class ParkStartOptionsFlow(OptionsFlow):
                         max=60,
                         step=1,
                         unit_of_measurement="min",
+                        mode=NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_START_DELAY,
+                    default=options.get(CONF_START_DELAY, DEFAULT_START_DELAY_SECONDS),
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0,
+                        max=300,
+                        step=1,
+                        unit_of_measurement="s",
                         mode=NumberSelectorMode.BOX,
                     )
                 ),

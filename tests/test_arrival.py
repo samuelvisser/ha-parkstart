@@ -6,7 +6,8 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.parkstart.const import DOMAIN
 
@@ -87,6 +88,8 @@ async def test_departure_leaves_other_parking_alone(
     await hass.services.async_call(
         "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
     )
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
+    await hass.async_block_till_done()
     hass.states.async_set(PHONE, "home")
     await hass.async_block_till_done()
     assert len(portal_state.starts) == 1  # already parked: no second start
