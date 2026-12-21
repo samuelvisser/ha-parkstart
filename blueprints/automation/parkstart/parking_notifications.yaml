@@ -1,0 +1,98 @@
+blueprint:
+  name: ParkStart - parking notifications
+  description: >-
+    Push a notification when guest parking starts, ends, or a scheduled visit
+    could not start. Subscriptions, such as your own car, are left out unless
+    you include them.
+  domain: automation
+  source_url: https://github.com/samuelvisser/ha-parkstart/blob/main/blueprints/automation/parkstart/parking_notifications.yaml
+  input:
+    notify_services:
+      name: Notify
+      description: Notify actions to send to, for example notify.mobile_app_my_phone.
+      selector:
+        select:
+          options: []
+          multiple: true
+          custom_value: true
+    events:
+      name: Notify about
+      default: [started, ended, failed]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: Parking started
+              value: started
+            - label: Parking ended
+              value: ended
+            - label: Scheduled parking could not start
+              value: failed
+    started_by:
+      name: Started by
+      description: Only notify about parking started this way.
+      default: [manual, automatic]
+      selector:
+        select:
+          multiple: true
+          options:
+            - label: By hand (switch, page, action, app or website)
+              value: manual
+            - label: Automatically (schedule or arrival)
+              value: automatic
+    include_subscriptions:
+      name: Include subscriptions
+      description: Also notify about sessions that are not guest parking.
+      default: false
+      selector:
+        boolean: {}
+
+mode: queued
+
+triggers:
+  - trigger: event
+    event_type: parkstart_session_started
+    id: started
+  - trigger: event
+    event_type: parkstart_session_ended
+    id: ended
+  - trigger: event
+    event_type: parkstart_schedule_failed
+    id: failed
+
+variables:
+  services: !input notify_services
+  events: !input events
+  started_by: !input started_by
+  include_subscriptions: !input include_subscriptions
+  data: "{{ trigger.event.data }}"
+  name: "{{ data.name | default(data.license_plate, true) | default('?', true) }}"
+  plate: "{{ data.license_plate | default('') }}"
+  end: >-
+    {% set e = as_datetime(data.end) if data.end is defined and data.end else none %}
+    {{ as_local(e).strftime('%H:%M' if as_local(e).date() == now().date() else '%d-%m %H:%M') if e else '' }}
+  message: >-
+    {% if trigger.id == 'started' %}Parking started for {{ name }} ({{ plate }}) until {{ end }}.
+    {% elif trigger.id == 'ended' %}Parking for {{ name }} ({{ plate }}) has ended.
+    {% else %}Parking for {{ name }} could not start: {{ data.reason | default('unknown') }}. Start it in the ParkStart app.{% endif %}
+
+conditions:
+  - condition: template
+    value_template: "{{ trigger.id in events }}"
+  - condition: template
+    value_template: "{{ include_subscriptions or data.guest is not defined or data.guest }}"
+  - condition: template
+    value_template: >-
+      {{ trigger.id == 'failed' or data.started_by is not defined or data.started_by in started_by }}
+
+actions:
+  - repeat:
+      for_each: "{{ services }}"
+      sequence:
+        - action: "{{ repeat.item }}"
+          continue_on_error: true
+          data:
+            title: Parking
+            message: "{{ message }}"
+            data:
+              group: parkstart

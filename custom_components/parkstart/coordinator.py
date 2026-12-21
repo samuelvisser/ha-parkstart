@@ -49,7 +49,6 @@ from .const import (
 
 if TYPE_CHECKING:
     from .arrival import GuestManager
-    from .reminders import ReminderManager
     from .schedule import ScheduleManager
 
 _LOGGER = logging.getLogger(__name__)
@@ -82,7 +81,6 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
     config_entry: ParkStartConfigEntry
     schedule: ScheduleManager | None = None
     guests: GuestManager | None = None
-    reminders: ReminderManager | None = None
 
     def __init__(
         self, hass: HomeAssistant, entry: ParkStartConfigEntry, client: ParkStartClient
@@ -155,11 +153,16 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             hours = options.get(CONF_MAX_MANUAL_HOURS, DEFAULT_MAX_MANUAL_HOURS)
         return timedelta(hours=hours)
 
+    def started_by(self, session: ParkingSession) -> str:
+        """How a session was started: manual (by hand: a switch, the panel, an
+        action, the ParkStart app or website) or automatic (a schedule or an
+        arrival)."""
+        return self.session_kinds.get(session.session_id, KIND_MANUAL)
+
     def deadline(self, session: ParkingSession) -> datetime:
         """When the session must stop at the latest. Sessions started in the app
         or website count as manual."""
-        kind = self.session_kinds.get(session.session_id, KIND_MANUAL)
-        return session.start + self.limit_for(kind)
+        return session.start + self.limit_for(self.started_by(session))
 
     def _schedule_limit_timer(self, data: ParkStartData) -> None:
         if self._limit_timer:
@@ -182,7 +185,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             deadline = self.deadline(session)
             if session.end <= deadline or now < deadline:
                 continue
-            kind = self.session_kinds.get(session.session_id, KIND_MANUAL)
+            kind = self.started_by(session)
             self._pending_source[f"stop:{session.session_id}"] = SOURCE_HOME_ASSISTANT
             try:
                 await self.client.async_stop_session(session.session_id)
@@ -195,7 +198,6 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                 EVENT_LIMIT_REACHED,
                 {
                     **self._event_data(session, SOURCE_HOME_ASSISTANT),
-                    "kind": kind,
                     "limit_hours": self.limit_for(kind).total_seconds() / 3600,
                 },
             )
@@ -278,7 +280,11 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             "end": session.end.isoformat(),
             "cost": session.cost,
             "source": source,
+            "started_by": self.started_by(session),
             "guest": self.is_guest_session(session),
+            "limit_end": self.deadline(session).isoformat()
+            if self.is_guest_session(session)
+            else None,
         }
 
     def _schedule_end_timer(self, data: ParkStartData) -> None:

@@ -1,0 +1,116 @@
+blueprint:
+  name: ParkStart - long parking reminder
+  description: >-
+    Remind you when a guest has been parked for a long time, and again every
+    few hours while they stay. Optional quiet hours hold reminders back; when
+    they end, one reminder goes out for every guest still parked.
+  domain: automation
+  source_url: https://github.com/samuelvisser/ha-parkstart/blob/main/blueprints/automation/parkstart/long_parking_reminder.yaml
+  input:
+    notify_services:
+      name: Notify
+      description: Notify actions to send to, for example notify.mobile_app_my_phone.
+      selector:
+        select:
+          options: []
+          multiple: true
+          custom_value: true
+    after_hours:
+      name: First reminder after
+      default: 10
+      selector:
+        number:
+          min: 0.5
+          max: 744
+          step: 0.5
+          unit_of_measurement: h
+    repeat_hours:
+      name: Then remind every
+      description: 0 sends one reminder only.
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 168
+          step: 0.5
+          unit_of_measurement: h
+    use_quiet_hours:
+      name: Use quiet hours
+      default: false
+      selector:
+        boolean: {}
+    quiet_start:
+      name: Quiet from
+      default: "01:00:00"
+      selector:
+        time: {}
+    quiet_end:
+      name: Quiet until
+      default: "07:00:00"
+      selector:
+        time: {}
+
+mode: single
+
+triggers:
+  - trigger: time_pattern
+    minutes: /5
+    id: tick
+  - trigger: time
+    at: !input quiet_end
+    id: quiet_end
+
+variables:
+  services: !input notify_services
+  after_hours: !input after_hours
+  repeat_hours: !input repeat_hours
+  after_min: "{{ ((after_hours | float) * 60) | int }}"
+  repeat_min: "{{ ((repeat_hours | float) * 60) | int }}"
+  use_quiet: !input use_quiet_hours
+  quiet_start: !input quiet_start
+  quiet_end: !input quiet_end
+  quiet_now: >-
+    {%- set t = now().strftime('%H:%M:%S') -%}
+    {{ use_quiet and quiet_start != quiet_end and (
+         (quiet_start < quiet_end and quiet_start <= t < quiet_end)
+         or (quiet_start > quiet_end and (t >= quiet_start or t < quiet_end))) }}
+  due: >-
+    {% set ns = namespace(cars=[]) %}
+    {% for s in states.switch | selectattr('attributes.guest_parking', 'defined') %}
+      {% set e = s.entity_id %}
+      {% set start = state_attr(e, 'session_start') %}
+      {% if is_state(e, 'on') and start and state_attr(e, 'guest_parking') %}
+        {% set m = ((now() - as_datetime(start)).total_seconds() / 60) | int %}
+        {% set since = m - after_min %}
+        {% if since >= 0 and (trigger.id == 'quiet_end'
+              or (repeat_min == 0 and since < 5)
+              or (repeat_min > 0 and since % repeat_min < 5)) %}
+          {% set end = as_local(as_datetime(state_attr(e, 'session_end'))) %}
+          {% set ns.cars = ns.cars + [
+               state_attr(e, 'friendly_name') ~ ' (' ~ state_attr(e, 'license_plate') ~ '): '
+               ~ (m // 60) ~ ' hours, until '
+               ~ end.strftime('%H:%M' if end.date() == now().date() else '%d-%m %H:%M')] %}
+        {% endif %}
+      {% endif %}
+    {% endfor %}
+    {{ ns.cars }}
+
+conditions:
+  - condition: template
+    value_template: "{{ due | count > 0 }}"
+  - condition: template
+    value_template: >-
+      {{ (trigger.id == 'tick' and not quiet_now) or (trigger.id == 'quiet_end' and use_quiet) }}
+
+actions:
+  - repeat:
+      for_each: "{{ services }}"
+      sequence:
+        - action: "{{ repeat.item }}"
+          continue_on_error: true
+          data:
+            title: Still parked
+            message: "{{ due | join('\n') }}"
+            data:
+              group: parkstart
+              tag: parkstart_long_parking

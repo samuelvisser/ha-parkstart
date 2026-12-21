@@ -14,7 +14,6 @@ from homeassistant.helpers.typing import ConfigType
 from .const import (
     DOMAIN,
     EVENT_LIMIT_REACHED,
-    EVENT_LONG_PARKING,
     EVENT_SCHEDULE_FAILED,
     EVENT_SESSION_ENDED,
     EVENT_SESSION_STARTED,
@@ -25,7 +24,6 @@ TRIGGER_EVENTS = {
     "session_ended": EVENT_SESSION_ENDED,
     "schedule_failed": EVENT_SCHEDULE_FAILED,
     "limit_reached": EVENT_LIMIT_REACHED,
-    "long_parking": EVENT_LONG_PARKING,
 }
 
 TRIGGER_SCHEMA = DEVICE_TRIGGER_BASE_SCHEMA.extend(
