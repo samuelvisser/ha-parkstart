@@ -36,6 +36,9 @@ const TEXT = {
     arrivalHelp:
       "Parking starts when this device comes home, such as the guest's phone on your Wi-Fi, and stops when it has been away for the delay below. Parking started any other way is never stopped by it.",
     none: "None",
+    onWifi: "On your Wi-Fi now (newest first)",
+    allDevices: "Everything else",
+    joined: "joined {time}",
     leaveDelay: "Stop after leaving (minutes)",
     save: "Save",
     cancel: "Cancel",
@@ -94,6 +97,9 @@ const TEXT = {
     arrivalHelp:
       "Parkeren start zodra dit apparaat thuiskomt, zoals de telefoon van de gast op je wifi, en stopt als het de vertraging hieronder weg is. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
     none: "Geen",
+    onWifi: "Nu op je wifi (nieuwste eerst)",
+    allDevices: "Overige",
+    joined: "verbonden {time}",
     leaveDelay: "Stoppen na vertrek (minuten)",
     save: "Opslaan",
     cancel: "Annuleren",
@@ -252,23 +258,36 @@ class ParkStartPanel extends HTMLElement {
 
   _arrivalOptions(selected) {
     const states = this._hass?.states || {};
-    const ids = Object.keys(states)
-      .filter((id) => /^(device_tracker|person|binary_sensor)\./.test(id))
-      .sort((a, b) =>
-        (states[a].attributes.friendly_name || a).localeCompare(
-          states[b].attributes.friendly_name || b,
-        ),
-      );
-    return [`<option value="">${esc(this._t.none)}</option>`]
-      .concat(
-        ids.map(
-          (id) =>
-            `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(
-              states[id].attributes.friendly_name || id,
-            )} (${esc(id)})</option>`,
-        ),
+    const name = (id) => states[id].attributes.friendly_name || id;
+    const option = (id, extra = "") =>
+      `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(name(id))}${extra} (${esc(
+        id,
+      )})</option>`;
+    const ids = Object.keys(states).filter((id) => /^(device_tracker|person|binary_sensor)\./.test(id));
+    // Devices on the home network now, newest first: a guest who just joined
+    // the Wi-Fi is at the top.
+    const online = ids
+      .filter(
+        (id) =>
+          id.startsWith("device_tracker.") &&
+          states[id].state === "home" &&
+          states[id].attributes.source_type === "router",
       )
-      .join("");
+      .sort((a, b) => (states[b].last_changed || "").localeCompare(states[a].last_changed || ""));
+    const others = ids
+      .filter((id) => !online.includes(id))
+      .sort((a, b) => name(a).localeCompare(name(b)));
+    const since = (id) => {
+      const changed = states[id].last_changed;
+      return changed ? ` · ${this._fmt("joined", { time: this._time(changed) })}` : "";
+    };
+    const groups = [`<option value="">${esc(this._t.none)}</option>`];
+    if (online.length)
+      groups.push(
+        `<optgroup label="${esc(this._t.onWifi)}">${online.map((id) => option(id, since(id))).join("")}</optgroup>`,
+      );
+    groups.push(`<optgroup label="${esc(this._t.allDevices)}">${others.map((id) => option(id)).join("")}</optgroup>`);
+    return groups.join("");
   }
 
   // -- rendering -------------------------------------------------------------
