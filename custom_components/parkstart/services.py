@@ -10,7 +10,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.service import async_extract_referenced_entity_ids
+from homeassistant.helpers.target import TargetSelection, async_extract_referenced_entity_ids
 from homeassistant.util import dt as dt_util
 
 from .api import normalize_plate
@@ -99,7 +99,7 @@ def _targets(
     """Resolve the call to (account, plate, permit) for each guest it names."""
     targets: list[tuple[ParkStartCoordinator, str, int | None]] = []
     registry = er.async_get(hass)
-    selected = async_extract_referenced_entity_ids(hass, call)
+    selected = async_extract_referenced_entity_ids(hass, TargetSelection(call.data))
     for entity_id in sorted(selected.referenced | selected.indirectly_referenced):
         reg = registry.async_get(entity_id)
         state = hass.states.get(entity_id)
