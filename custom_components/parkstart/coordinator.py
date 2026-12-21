@@ -142,9 +142,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         self._schedule_end_timer(data)
         return data
 
-    def _fire_session_events(
-        self, old: ParkStartData | None, new: ParkStartData
-    ) -> None:
+    def _fire_session_events(self, old: ParkStartData | None, new: ParkStartData) -> None:
         if old is None:
             return
         old_ids = {s.session_id: s for s in old.sessions}
@@ -152,18 +150,12 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         for session_id, session in new_ids.items():
             if session_id not in old_ids:
                 source = self._pending_source.pop(session.plate, SOURCE_EXTERNAL)
-                self.hass.bus.async_fire(
-                    EVENT_SESSION_STARTED, self._event_data(session, source)
-                )
+                self.hass.bus.async_fire(EVENT_SESSION_STARTED, self._event_data(session, source))
         for session_id, session in old_ids.items():
             if session_id not in new_ids:
-                source = self._pending_source.pop(
-                    f"stop:{session_id}", SOURCE_EXTERNAL
-                )
+                source = self._pending_source.pop(f"stop:{session_id}", SOURCE_EXTERNAL)
                 self._add_cost(session)
-                self.hass.bus.async_fire(
-                    EVENT_SESSION_ENDED, self._event_data(session, source)
-                )
+                self.hass.bus.async_fire(EVENT_SESSION_ENDED, self._event_data(session, source))
 
     def _event_data(self, session: ParkingSession, source: str) -> dict[str, object]:
         plate = self.find_plate(session.plate, session.permit_id)
@@ -246,14 +238,10 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             key=lambda s: s.start,
         )
 
-    def running_session(
-        self, plate: str, permit_id: int | None = None
-    ) -> ParkingSession | None:
+    def running_session(self, plate: str, permit_id: int | None = None) -> ParkingSession | None:
         """The session the plate parks under right now, if any."""
         now = dt_util.utcnow()
-        return next(
-            (s for s in self.sessions_for(plate, permit_id) if s.is_running(now)), None
-        )
+        return next((s for s in self.sessions_for(plate, permit_id) if s.is_running(now)), None)
 
     def permit_for(self, permit_id: int | None) -> Permit:
         """The given permit, or the only one when none is given."""
@@ -271,18 +259,14 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
 
     # -- actions ---------------------------------------------------------------
 
-    async def async_start(
-        self, plate: str, end: datetime, permit_id: int | None = None
-    ) -> None:
+    async def async_start(self, plate: str, end: datetime, permit_id: int | None = None) -> None:
         """Start parking for a plate now, until the given end time."""
         saved = self.find_plate(plate, permit_id)
         permit = self.permit_for(saved.permit_id if saved else permit_id)
         start = dt_util.utcnow()
         if end <= start + timedelta(minutes=1):
             raise HomeAssistantError("The end time must be in the future")
-        max_hours = self.config_entry.options.get(
-            CONF_MAX_DURATION, DEFAULT_MAX_DURATION_HOURS
-        )
+        max_hours = self.config_entry.options.get(CONF_MAX_DURATION, DEFAULT_MAX_DURATION_HOURS)
         if end - start > timedelta(hours=max_hours):
             raise HomeAssistantError(
                 f"Parking would last longer than the maximum of {max_hours:g} hours"
@@ -318,16 +302,12 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         finally:
             await self.async_refresh()
 
-    async def async_add_guest(
-        self, plate: str, name: str, permit_id: int | None = None
-    ) -> None:
+    async def async_add_guest(self, plate: str, name: str, permit_id: int | None = None) -> None:
         """Save a plate with a name on the permit, in the portal itself."""
         permit = self.permit_for(permit_id)
         existing = self.find_plate(plate, permit.permit_id)
         if existing:
-            raise HomeAssistantError(
-                f"{existing.plate} is already saved as {existing.name}"
-            )
+            raise HomeAssistantError(f"{existing.plate} is already saved as {existing.name}")
         try:
             await self.client.async_add_plate(permit, plate, name)
         except ParkStartError as err:

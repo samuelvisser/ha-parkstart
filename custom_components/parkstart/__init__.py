@@ -9,11 +9,13 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .api import ParkStartClient
 from .arrival import GuestManager
 from .const import CONF_PORTAL_URL, DOMAIN
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
+from .panel import async_register_panel, async_remove_panel_if_unused
 from .schedule import ScheduleManager
 from .services import async_setup_services
 
@@ -59,6 +61,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
         await schedule.async_refresh()
 
     entry.async_on_unload(async_at_started(hass, start_schedule))
+
+    integration = await async_get_integration(hass, DOMAIN)
+    await async_register_panel(hass, str(integration.version))
     return True
 
 
@@ -68,4 +73,7 @@ async def _async_options_updated(hass: HomeAssistant, entry: ParkStartConfigEntr
 
 async def async_unload_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) -> bool:
     """Unload an account."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        async_remove_panel_if_unused(hass)
+    return unloaded

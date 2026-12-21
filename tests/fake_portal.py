@@ -39,8 +39,14 @@ class PortalState:
 
     plates: list[dict[str, Any]] = field(
         default_factory=lambda: [
-            {"lp": "XX000X", "comment": "Visitor A", "lpId": 1, "permitId": 10001,
-             "vehicleName": "VOLKSWAGEN GOLF", "vehicleColorEn": "Red"},
+            {
+                "lp": "XX000X",
+                "comment": "Visitor A",
+                "lpId": 1,
+                "permitId": 10001,
+                "vehicleName": "VOLKSWAGEN GOLF",
+                "vehicleColorEn": "Red",
+            },
             {"lp": "YY111Y", "comment": "", "lpId": 2, "permitId": 10001},
         ]
     )
@@ -117,9 +123,7 @@ def make_app(state: PortalState) -> web.Application:
             resp.set_cookie(AUTH_COOKIE, "ok")
             raise resp
         state.failed_logins += 1
-        return web.Response(
-            text=LOGIN_PAGE.format(captcha="False"), content_type="text/html"
-        )
+        return web.Response(text=LOGIN_PAGE.format(captcha="False"), content_type="text/html")
 
     @routes.get("/Customer/PlanSession")
     async def plan_session(request: web.Request) -> web.Response:
@@ -143,7 +147,11 @@ def make_app(state: PortalState) -> web.Application:
     async def get_plates(request: web.Request) -> web.Response:
         ajax_guard(request)
         return web.json_response(
-            {"licensePlates": [{"licensePlate": p["lp"], "comment": p["comment"]} for p in state.plates]}
+            {
+                "licensePlates": [
+                    {"licensePlate": p["lp"], "comment": p["comment"]} for p in state.plates
+                ]
+            }
         )
 
     @routes.post("/Customer/LicensePlate/AddNewLP")

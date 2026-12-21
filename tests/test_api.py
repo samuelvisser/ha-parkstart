@@ -60,9 +60,7 @@ async def test_expired_session_logs_in_again_once(
     assert portal_state.logins == 2
 
 
-async def test_plate_list_fallback(
-    client: ParkStartClient, portal_state: PortalState
-) -> None:
+async def test_plate_list_fallback(client: ParkStartClient, portal_state: PortalState) -> None:
     portal_state.has_lp_management = False
     permit = (await client.async_get_permits())[0]
     plates = await client.async_get_plates(permit)
@@ -72,9 +70,7 @@ async def test_plate_list_fallback(
         await client.async_remove_plate(plates[0])
 
 
-async def test_add_and_remove_plate(
-    client: ParkStartClient, portal_state: PortalState
-) -> None:
+async def test_add_and_remove_plate(client: ParkStartClient, portal_state: PortalState) -> None:
     permit = (await client.async_get_permits())[0]
     await client.async_add_plate(permit, "zz-22-zz", "Cleaner")
     plates = await client.async_get_plates(permit)
@@ -98,27 +94,28 @@ async def test_start_payload(client: ParkStartClient, portal_state: PortalState)
     assert body["startedForUser"] == 20001
 
 
-async def test_refused_start_raises(
-    client: ParkStartClient, portal_state: PortalState
-) -> None:
+async def test_refused_start_raises(client: ParkStartClient, portal_state: PortalState) -> None:
     portal_state.start_answer = {
         "successful": False,
         "notifications": [{"message": "Saldo ontoereikend"}],
     }
     permit = (await client.async_get_permits())[0]
     with pytest.raises(ParkStartRequestError, match="Saldo ontoereikend"):
-        await client.async_start_session(
-            permit, "XX000X", datetime.now(UTC), datetime.now(UTC)
-        )
+        await client.async_start_session(permit, "XX000X", datetime.now(UTC), datetime.now(UTC))
 
 
-async def test_sessions_are_local_times(
-    client: ParkStartClient, portal_state: PortalState
-) -> None:
+async def test_sessions_are_local_times(client: ParkStartClient, portal_state: PortalState) -> None:
     portal_state.sessions = [
-        {"id": 7, "permitId": 10001, "lp": "XX000X", "lpDescription": "Visitor A",
-         "timeStartUtc": "2026-10-29T16:44:00", "timeEndUtc": "2026-10-29T16:49:00",
-         "costMoney": 0.03, "isActive": True}
+        {
+            "id": 7,
+            "permitId": 10001,
+            "lp": "XX000X",
+            "lpDescription": "Visitor A",
+            "timeStartUtc": "2026-10-29T16:44:00",
+            "timeEndUtc": "2026-10-29T16:49:00",
+            "costMoney": 0.03,
+            "isActive": True,
+        }
     ]
     sessions = await client.async_get_sessions()
     assert sessions[0].start == datetime(2026, 10, 29, 15, 44, tzinfo=UTC)

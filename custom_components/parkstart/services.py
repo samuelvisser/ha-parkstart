@@ -17,17 +17,17 @@ from .api import normalize_plate
 from .arrival import GuestSettings
 from .const import (
     ATTR_ARRIVAL_ENTITY,
-    ATTR_LEAVE_DELAY,
-    SERVICE_SET_GUEST,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DURATION,
     ATTR_END_TIME,
+    ATTR_LEAVE_DELAY,
     ATTR_LICENSE_PLATE,
     ATTR_NAME,
     ATTR_PERMIT_ID,
     DOMAIN,
     SERVICE_ADD_GUEST,
     SERVICE_REMOVE_GUEST,
+    SERVICE_SET_GUEST,
     SERVICE_START_PARKING,
     SERVICE_STOP_PARKING,
 )
@@ -78,9 +78,7 @@ ADD_SCHEMA = vol.Schema(
 
 def _coordinator(hass: HomeAssistant, entry_id: str | None) -> ParkStartCoordinator:
     entries = [
-        e
-        for e in hass.config_entries.async_entries(DOMAIN)
-        if e.state is ConfigEntryState.LOADED
+        e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED
     ]
     if entry_id is not None:
         entries = [e for e in entries if e.entry_id == entry_id]
@@ -89,13 +87,9 @@ def _coordinator(hass: HomeAssistant, entry_id: str | None) -> ParkStartCoordina
                 translation_domain=DOMAIN, translation_key="entry_not_loaded"
             )
     if not entries:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN, translation_key="entry_not_loaded"
-        )
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="entry_not_loaded")
     if len(entries) > 1:
-        raise ServiceValidationError(
-            translation_domain=DOMAIN, translation_key="choose_entry"
-        )
+        raise ServiceValidationError(translation_domain=DOMAIN, translation_key="choose_entry")
     return entries[0].runtime_data
 
 
@@ -132,9 +126,7 @@ def _targets(
         )
     if plate := call.data.get(ATTR_LICENSE_PLATE):
         if not normalize_plate(plate):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="invalid_plate"
-            )
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_plate")
         targets.append(
             (
                 _coordinator(hass, call.data.get(ATTR_CONFIG_ENTRY_ID)),
@@ -169,9 +161,7 @@ def async_setup_services(hass: HomeAssistant) -> None:
     async def add_guest(call: ServiceCall) -> None:
         plate = call.data[ATTR_LICENSE_PLATE]
         if not normalize_plate(plate):
-            raise ServiceValidationError(
-                translation_domain=DOMAIN, translation_key="invalid_plate"
-            )
+            raise ServiceValidationError(translation_domain=DOMAIN, translation_key="invalid_plate")
         coordinator = _coordinator(hass, call.data.get(ATTR_CONFIG_ENTRY_ID))
         await coordinator.async_add_guest(
             plate, call.data[ATTR_NAME].strip(), call.data.get(ATTR_PERMIT_ID)

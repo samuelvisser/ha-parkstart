@@ -66,8 +66,7 @@ class GuestManager:
     async def async_setup(self) -> None:
         stored = await self._store.async_load() or {}
         self.settings = {
-            plate: GuestSettings.from_dict(data)
-            for plate, data in stored.get("guests", {}).items()
+            plate: GuestSettings.from_dict(data) for plate, data in stored.get("guests", {}).items()
         }
         self._arrival_sessions = {
             plate: int(session_id)

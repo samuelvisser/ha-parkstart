@@ -84,9 +84,7 @@ class MonthCostSensor(ParkStartEntity, SensorEntity):
     @property
     def native_value(self) -> float:
         now = dt_util.utcnow()
-        running = sum(
-            s.cost or 0.0 for s in self.coordinator.data.sessions if s.is_running(now)
-        )
+        running = sum(s.cost or 0.0 for s in self.coordinator.data.sessions if s.is_running(now))
         return round(self.coordinator.cost_total + running, 2)
 
     @property

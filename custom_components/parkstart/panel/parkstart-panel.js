@@ -1,0 +1,676 @@
+/**
+ * ParkStart: the guest parking page in the sidebar.
+ *
+ * Guests are the plates saved in ParkStart itself, so adding or removing one
+ * here changes the ParkStart account too. Each guest can park now, stop, and
+ * get an arrival device. Schedules are events in a Home Assistant calendar:
+ * the event title names the guest, and the page writes them with Home
+ * Assistant's own calendar commands. Each schedule's next visit can be skipped.
+ *
+ * One websocket subscription (parkstart/subscribe) pushes a fresh overview
+ * after every change. Plain web component, no build step.
+ */
+
+const TEXT = {
+  en: {
+    title: "ParkStart",
+    balance: "Balance",
+    costMonth: "Cost this month",
+    portal: "Open ParkStart",
+    guests: "Guests",
+    noGuests: "No guests yet. Add one below; it is saved in ParkStart too.",
+    parkedUntil: "Parked until {time}",
+    notParked: "Not parked",
+    planned: "Planned {time}",
+    park: "Park",
+    parkUntil: "until",
+    stop: "Stop",
+    settings: "Arrival",
+    remove: "Remove",
+    removeConfirm: "Remove {name} ({plate}) from ParkStart?",
+    addGuest: "Add guest",
+    plate: "Licence plate",
+    name: "Name",
+    add: "Add",
+    arrivalDevice: "Arrival device",
+    arrivalHelp:
+      "Parking starts when this device comes home, such as the guest's phone on your Wi-Fi, and stops when it has been away for the delay below. Parking started any other way is never stopped by it.",
+    none: "None",
+    leaveDelay: "Stop after leaving (minutes)",
+    save: "Save",
+    cancel: "Cancel",
+    schedules: "Schedules",
+    noSchedules: "No schedules yet.",
+    noCalendar:
+      "Schedules are kept in a Home Assistant calendar. Create one to start, or pick an existing calendar in the integration's options.",
+    createCalendar: "Create schedule calendar",
+    nextVisit: "Next visit {time}",
+    skipped: "Next visit skipped",
+    nextOn: "Next visit on",
+    deleteSchedule: "Delete",
+    deleteConfirm: "Delete the schedule {name} and all its visits?",
+    addSchedule: "Add schedule",
+    guest: "Guest",
+    firstDate: "First visit",
+    from: "From",
+    until: "Until",
+    repeat: "Repeat",
+    once: "Once",
+    weekly: "Every week",
+    every2: "Every 2 weeks",
+    every3: "Every 3 weeks",
+    every4: "Every 4 weeks",
+    monthly: "Every month",
+    everyNWeeks: "every {n} weeks on {day}",
+    everyWeek: "every {day}",
+    everyMonth: "every month",
+    oneOff: "once",
+    calendar: "Calendar",
+    unknownGuest: "No guest called {name}: parking can't start",
+    updateFailed: "ParkStart could not be reached at the last update.",
+    loading: "Loading…",
+  },
+  nl: {
+    title: "ParkStart",
+    balance: "Saldo",
+    costMonth: "Kosten deze maand",
+    portal: "ParkStart openen",
+    guests: "Gasten",
+    noGuests: "Nog geen gasten. Voeg er hieronder een toe; die wordt ook in ParkStart opgeslagen.",
+    parkedUntil: "Geparkeerd tot {time}",
+    notParked: "Niet geparkeerd",
+    planned: "Gepland {time}",
+    park: "Parkeren",
+    parkUntil: "tot",
+    stop: "Stoppen",
+    settings: "Aankomst",
+    remove: "Verwijderen",
+    removeConfirm: "{name} ({plate}) uit ParkStart verwijderen?",
+    addGuest: "Gast toevoegen",
+    plate: "Kenteken",
+    name: "Naam",
+    add: "Toevoegen",
+    arrivalDevice: "Aankomstapparaat",
+    arrivalHelp:
+      "Parkeren start zodra dit apparaat thuiskomt, zoals de telefoon van de gast op je wifi, en stopt als het de vertraging hieronder weg is. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
+    none: "Geen",
+    leaveDelay: "Stoppen na vertrek (minuten)",
+    save: "Opslaan",
+    cancel: "Annuleren",
+    schedules: "Schema's",
+    noSchedules: "Nog geen schema's.",
+    noCalendar:
+      "Schema's staan in een Home Assistant-agenda. Maak er een aan om te beginnen, of kies een bestaande agenda in de opties van de integratie.",
+    createCalendar: "Agenda voor schema's maken",
+    nextVisit: "Volgend bezoek {time}",
+    skipped: "Volgend bezoek overgeslagen",
+    nextOn: "Volgend bezoek aan",
+    deleteSchedule: "Verwijderen",
+    deleteConfirm: "Het schema {name} met al zijn bezoeken verwijderen?",
+    addSchedule: "Schema toevoegen",
+    guest: "Gast",
+    firstDate: "Eerste bezoek",
+    from: "Van",
+    until: "Tot",
+    repeat: "Herhalen",
+    once: "Eenmalig",
+    weekly: "Elke week",
+    every2: "Elke 2 weken",
+    every3: "Elke 3 weken",
+    every4: "Elke 4 weken",
+    monthly: "Elke maand",
+    everyNWeeks: "elke {n} weken op {day}",
+    everyWeek: "elke {day}",
+    everyMonth: "elke maand",
+    oneOff: "eenmalig",
+    calendar: "Agenda",
+    unknownGuest: "Geen gast met de naam {name}: parkeren kan niet starten",
+    updateFailed: "ParkStart was bij de laatste update niet bereikbaar.",
+    loading: "Laden…",
+  },
+};
+
+const REPEATS = {
+  once: null,
+  weekly: "FREQ=WEEKLY",
+  every2: "FREQ=WEEKLY;INTERVAL=2",
+  every3: "FREQ=WEEKLY;INTERVAL=3",
+  every4: "FREQ=WEEKLY;INTERVAL=4",
+  monthly: "FREQ=MONTHLY",
+};
+const RRULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
+
+const esc = (value) =>
+  String(value ?? "").replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+
+const pad = (n) => String(n).padStart(2, "0");
+
+class ParkStartPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._overview = null;
+    this._open = {}; // which guest has its arrival settings open
+    this._error = null;
+    this._busy = false;
+  }
+
+  set hass(hass) {
+    const first = !this._hass;
+    this._hass = hass;
+    if (first) this._subscribe();
+  }
+
+  set narrow(value) {
+    this._narrow = value;
+  }
+
+  disconnectedCallback() {
+    if (this._unsub) {
+      this._unsub.then((unsub) => unsub()).catch(() => {});
+      this._unsub = null;
+    }
+  }
+
+  connectedCallback() {
+    if (this._hass && !this._unsub) this._subscribe();
+    this._render();
+  }
+
+  get _t() {
+    const lang = (this._hass?.locale?.language || this._hass?.language || "en").slice(0, 2);
+    return TEXT[lang] || TEXT.en;
+  }
+
+  _fmt(key, values = {}) {
+    return (this._t[key] || TEXT.en[key] || key).replace(/\{(\w+)\}/g, (_, k) => values[k] ?? "");
+  }
+
+  _subscribe() {
+    this._unsub = this._hass.connection.subscribeMessage(
+      (overview) => {
+        this._overview = overview;
+        this._render();
+      },
+      { type: "parkstart/subscribe" },
+    );
+  }
+
+  async _call(message) {
+    this._busy = true;
+    this._error = null;
+    this._render();
+    try {
+      return await this._hass.callWS(message);
+    } catch (err) {
+      this._error = err?.message || String(err);
+      return undefined;
+    } finally {
+      this._busy = false;
+      this._render();
+    }
+  }
+
+  // -- formatting ------------------------------------------------------------
+
+  _locale() {
+    return this._hass?.locale?.language || this._hass?.language || undefined;
+  }
+
+  _time(iso) {
+    const date = new Date(iso);
+    const now = new Date();
+    const sameDay = date.toDateString() === now.toDateString();
+    const opts = sameDay
+      ? { hour: "2-digit", minute: "2-digit" }
+      : { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+    return date.toLocaleString(this._locale(), opts);
+  }
+
+  _money(value) {
+    if (value === null || value === undefined) return "–";
+    return new Intl.NumberFormat(this._locale(), { style: "currency", currency: "EUR" }).format(
+      value,
+    );
+  }
+
+  _repeatText(schedule) {
+    const rule = schedule.rrule || "";
+    if (!rule) return this._t.oneOff;
+    const parts = Object.fromEntries(rule.split(";").map((p) => p.split("=")));
+    const day = new Date(schedule.start).toLocaleDateString(this._locale(), { weekday: "long" });
+    if (parts.FREQ === "WEEKLY") {
+      const n = Number(parts.INTERVAL || 1);
+      return n === 1 ? this._fmt("everyWeek", { day }) : this._fmt("everyNWeeks", { n, day });
+    }
+    if (parts.FREQ === "MONTHLY") return this._t.everyMonth;
+    return rule;
+  }
+
+  _arrivalOptions(selected) {
+    const states = this._hass?.states || {};
+    const ids = Object.keys(states)
+      .filter((id) => /^(device_tracker|person|binary_sensor)\./.test(id))
+      .sort((a, b) =>
+        (states[a].attributes.friendly_name || a).localeCompare(
+          states[b].attributes.friendly_name || b,
+        ),
+      );
+    return [`<option value="">${esc(this._t.none)}</option>`]
+      .concat(
+        ids.map(
+          (id) =>
+            `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(
+              states[id].attributes.friendly_name || id,
+            )} (${esc(id)})</option>`,
+        ),
+      )
+      .join("");
+  }
+
+  // -- rendering -------------------------------------------------------------
+
+  _render() {
+    if (!this.shadowRoot) return;
+    const t = this._t;
+    const accounts = this._overview?.accounts;
+    let body;
+    if (!accounts) body = `<p class="muted">${esc(t.loading)}</p>`;
+    else body = accounts.map((account) => this._renderAccount(account)).join("");
+    this.shadowRoot.innerHTML = `
+      <style>${STYLE}</style>
+      <div class="toolbar">
+        <ha-menu-button></ha-menu-button>
+        <div class="title">${esc(t.title)}</div>
+      </div>
+      <main>
+        ${this._error ? `<div class="error">${esc(this._error)}</div>` : ""}
+        ${body}
+      </main>`;
+    const menu = this.shadowRoot.querySelector("ha-menu-button");
+    if (menu) {
+      menu.hass = this._hass;
+      menu.narrow = this._narrow;
+    }
+    this._bind();
+  }
+
+  _renderAccount(account) {
+    const t = this._t;
+    const balances = account.permits
+      .filter((p) => p.balance !== null && p.balance !== undefined)
+      .map(
+        (p) =>
+          `<div class="stat"><span>${esc(t.balance)}${
+            account.permits.length > 1 ? ` · ${esc(p.title)}` : ""
+          }</span><strong>${this._money(p.balance)}</strong></div>`,
+      )
+      .join("");
+    return `
+      <section class="card">
+        <div class="stats">
+          ${balances}
+          <div class="stat"><span>${esc(t.costMonth)}</span><strong>${this._money(
+            account.cost_this_month,
+          )}</strong></div>
+          ${
+            account.portal_url
+              ? `<a class="portal" href="${esc(account.portal_url)}" target="_blank" rel="noreferrer">${esc(
+                  t.portal,
+                )}</a>`
+              : ""
+          }
+        </div>
+        ${account.last_update_success ? "" : `<div class="error">${esc(t.updateFailed)}</div>`}
+      </section>
+      <section class="card">
+        <h2>${esc(t.guests)}</h2>
+        ${
+          account.guests.length
+            ? account.guests.map((g) => this._renderGuest(account, g)).join("")
+            : `<p class="muted">${esc(t.noGuests)}</p>`
+        }
+        <form class="row add" data-action="add-guest" data-entry="${esc(account.entry_id)}">
+          <input name="plate" placeholder="${esc(t.plate)}" required maxlength="10" class="plate-input">
+          <input name="name" placeholder="${esc(t.name)}" required>
+          <button ${this._busy ? "disabled" : ""}>${esc(t.add)}</button>
+        </form>
+      </section>
+      <section class="card">
+        <h2>${esc(t.schedules)}</h2>
+        ${this._renderSchedules(account)}
+      </section>`;
+  }
+
+  _renderGuest(account, guest) {
+    const t = this._t;
+    const key = `${account.entry_id}|${guest.plate}`;
+    const status = guest.session
+      ? `<span class="on">${esc(this._fmt("parkedUntil", { time: this._time(guest.session.end) }))}</span>`
+      : `<span class="muted">${esc(t.notParked)}</span>`;
+    const planned = guest.planned
+      .map((p) => `<span class="muted">${esc(this._fmt("planned", { time: this._time(p.start) }))}</span>`)
+      .join(" ");
+    const arrival = guest.arrival_entity
+      ? `<span class="chip">📶 ${esc(
+          this._hass.states[guest.arrival_entity]?.attributes.friendly_name || guest.arrival_entity,
+        )}</span>`
+      : "";
+    const data = `data-entry="${esc(account.entry_id)}" data-plate="${esc(guest.plate)}" data-permit="${esc(
+      guest.permit_id,
+    )}"`;
+    const settings = this._open[key]
+      ? `<form class="settings" data-action="save-settings" ${data}>
+          <p class="muted">${esc(t.arrivalHelp)}</p>
+          <label>${esc(t.arrivalDevice)}
+            <select name="arrival_entity">${this._arrivalOptions(guest.arrival_entity)}</select>
+          </label>
+          <label>${esc(t.leaveDelay)}
+            <input name="leave_delay" type="number" min="0" max="1440" value="${esc(guest.leave_delay)}">
+          </label>
+          <div class="row">
+            <button ${this._busy ? "disabled" : ""}>${esc(t.save)}</button>
+            <button type="button" class="flat" data-action="toggle-settings" data-key="${esc(key)}">${esc(
+              t.cancel,
+            )}</button>
+          </div>
+        </form>`
+      : "";
+    return `
+      <div class="guest">
+        <div class="guest-main">
+          <span class="plate">${esc(guest.plate)}</span>
+          <div class="guest-text">
+            <strong>${esc(guest.name)}</strong>
+            <div class="sub">${[guest.vehicle, guest.color].filter(Boolean).map(esc).join(" · ")}</div>
+            <div class="sub">${status} ${planned} ${arrival}</div>
+          </div>
+          <div class="actions">
+            ${
+              guest.session
+                ? `<button class="stop" data-action="stop" ${data} ${this._busy ? "disabled" : ""}>${esc(
+                    t.stop,
+                  )}</button>`
+                : `<span class="park-until">${esc(t.parkUntil)}
+                    <input type="time" data-until="${esc(key)}" value="${this._defaultUntil(account)}">
+                  </span>
+                  <button data-action="start" data-key="${esc(key)}" ${data} ${
+                    this._busy ? "disabled" : ""
+                  }>${esc(t.park)}</button>`
+            }
+            <button class="flat" data-action="toggle-settings" data-key="${esc(key)}">${esc(
+              t.settings,
+            )}</button>
+            ${
+              guest.removable
+                ? `<button class="flat danger" data-action="remove" data-name="${esc(guest.name)}" ${data}>${esc(
+                    t.remove,
+                  )}</button>`
+                : ""
+            }
+          </div>
+        </div>
+        ${settings}
+      </div>`;
+  }
+
+  _defaultUntil(account) {
+    const end = new Date(account.default_end);
+    // End of day shows as 23:59, which is what the portal shows for midnight.
+    if (end.getHours() === 0 && end.getMinutes() === 0) return "23:59";
+    return `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+  }
+
+  _renderSchedules(account) {
+    const t = this._t;
+    if (!account.calendars.length) {
+      return `<p class="muted">${esc(t.noCalendar)}</p>
+        <button data-action="create-calendar" data-entry="${esc(account.entry_id)}" ${
+          this._busy ? "disabled" : ""
+        }>${esc(t.createCalendar)}</button>`;
+    }
+    const list = account.schedules.length
+      ? account.schedules
+          .map((s) => {
+            const warn = s.guest_plate
+              ? ""
+              : `<div class="sub warn">${esc(this._fmt("unknownGuest", { name: s.summary }))}</div>`;
+            const until = new Date(s.end).toLocaleTimeString(this._locale(), {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+            return `
+            <div class="guest">
+              <div class="guest-main">
+                <label class="switch">
+                  <input type="checkbox" data-action="next" data-entry="${esc(account.entry_id)}" data-series="${esc(
+                    s.series_key,
+                  )}" ${s.enabled ? "checked" : ""}>
+                </label>
+                <div class="guest-text">
+                  <strong>${esc(s.summary)}</strong>
+                  <div class="sub">${esc(this._repeatText(s))}</div>
+                  <div class="sub ${s.enabled ? "" : "muted"}">${
+                    s.enabled
+                      ? esc(this._fmt("nextVisit", { time: `${this._time(s.start)}–${until}` }))
+                      : `<s>${esc(this._time(s.start))}</s> · ${esc(t.skipped)}`
+                  }</div>
+                  ${warn}
+                </div>
+                <div class="actions">
+                  ${
+                    s.uid
+                      ? `<button class="flat danger" data-action="delete-schedule" data-entry="${esc(
+                          account.entry_id,
+                        )}" data-calendar="${esc(s.calendar)}" data-uid="${esc(s.uid)}" data-name="${esc(
+                          s.summary,
+                        )}">${esc(t.deleteSchedule)}</button>`
+                      : ""
+                  }
+                </div>
+              </div>
+            </div>`;
+          })
+          .join("")
+      : `<p class="muted">${esc(t.noSchedules)}</p>`;
+    const today = new Date();
+    const date = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
+    const guests = account.guests
+      .map((g) => `<option value="${esc(g.label || g.plate)}">${esc(g.name)} (${esc(g.plate)})</option>`)
+      .join("");
+    const calendars =
+      account.calendars.length > 1
+        ? `<label>${esc(t.calendar)}<select name="calendar">${account.calendars
+            .map(
+              (c) =>
+                `<option value="${esc(c)}">${esc(this._hass.states[c]?.attributes.friendly_name || c)}</option>`,
+            )
+            .join("")}</select></label>`
+        : `<input type="hidden" name="calendar" value="${esc(account.calendars[0])}">`;
+    return `${list}
+      <h3>${esc(t.addSchedule)}</h3>
+      <form class="grid" data-action="add-schedule" data-entry="${esc(account.entry_id)}">
+        <label>${esc(t.guest)}<select name="guest" required>${guests}</select></label>
+        <label>${esc(t.firstDate)}<input type="date" name="date" value="${date}" required></label>
+        <label>${esc(t.from)}<input type="time" name="from" value="10:00" required></label>
+        <label>${esc(t.until)}<input type="time" name="until" value="15:00" required></label>
+        <label>${esc(t.repeat)}<select name="repeat">${Object.keys(REPEATS)
+          .map((k) => `<option value="${k}" ${k === "every2" ? "selected" : ""}>${esc(t[k])}</option>`)
+          .join("")}</select></label>
+        ${calendars}
+        <div class="row"><button ${this._busy || !account.guests.length ? "disabled" : ""}>${esc(
+          t.add,
+        )}</button></div>
+      </form>`;
+  }
+
+  // -- events ----------------------------------------------------------------
+
+  _bind() {
+    const root = this.shadowRoot;
+    root.querySelectorAll("form[data-action]").forEach((form) =>
+      form.addEventListener("submit", (ev) => {
+        ev.preventDefault();
+        this._submit(form);
+      }),
+    );
+    root.querySelectorAll("button[data-action]").forEach((button) =>
+      button.addEventListener("click", (ev) => {
+        if (button.closest("form") && button.type !== "button") return;
+        ev.preventDefault();
+        this._click(button);
+      }),
+    );
+    root.querySelectorAll('input[data-action="next"]').forEach((input) =>
+      input.addEventListener("change", () =>
+        this._call({
+          type: "parkstart/schedule/next",
+          entry_id: input.dataset.entry,
+          series_key: input.dataset.series,
+          enabled: input.checked,
+        }),
+      ),
+    );
+  }
+
+  _guestMessage(el, type) {
+    const message = { type, entry_id: el.dataset.entry, plate: el.dataset.plate };
+    if (el.dataset.permit) message.permit_id = Number(el.dataset.permit);
+    return message;
+  }
+
+  async _click(button) {
+    const action = button.dataset.action;
+    if (action === "toggle-settings") {
+      this._open[button.dataset.key] = !this._open[button.dataset.key];
+      this._render();
+    } else if (action === "start") {
+      const message = this._guestMessage(button, "parkstart/parking/start");
+      const input = this.shadowRoot.querySelector(`input[data-until="${CSS.escape(button.dataset.key)}"]`);
+      if (input?.value) {
+        const [h, m] = input.value.split(":").map(Number);
+        const end = new Date();
+        end.setHours(h, m, 0, 0);
+        if (end <= new Date()) end.setDate(end.getDate() + 1);
+        // 23:59 means the end of the day.
+        if (h === 23 && m === 59) end.setHours(24, 0, 0, 0);
+        message.end = end.toISOString();
+      }
+      await this._call(message);
+    } else if (action === "stop") {
+      await this._call(this._guestMessage(button, "parkstart/parking/stop"));
+    } else if (action === "remove") {
+      if (!confirm(this._fmt("removeConfirm", { name: button.dataset.name, plate: button.dataset.plate })))
+        return;
+      await this._call(this._guestMessage(button, "parkstart/guest/remove"));
+    } else if (action === "create-calendar") {
+      await this._call({ type: "parkstart/calendar/create", entry_id: button.dataset.entry });
+    } else if (action === "delete-schedule") {
+      if (!confirm(this._fmt("deleteConfirm", { name: button.dataset.name }))) return;
+      const done = await this._call({
+        type: "calendar/event/delete",
+        entity_id: button.dataset.calendar,
+        uid: button.dataset.uid,
+      });
+      if (done !== undefined || !this._error)
+        await this._call({ type: "parkstart/schedule/refresh", entry_id: button.dataset.entry });
+    }
+  }
+
+  async _submit(form) {
+    const action = form.dataset.action;
+    const values = Object.fromEntries(new FormData(form).entries());
+    if (action === "add-guest") {
+      const result = await this._call({
+        type: "parkstart/guest/add",
+        entry_id: form.dataset.entry,
+        plate: values.plate,
+        name: values.name,
+      });
+      if (!this._error && result === null) form.reset();
+    } else if (action === "save-settings") {
+      await this._call({
+        ...this._guestMessage(form, "parkstart/guest/settings"),
+        arrival_entity: values.arrival_entity || null,
+        leave_delay: Number(values.leave_delay || 0),
+      });
+      if (!this._error) {
+        this._open[`${form.dataset.entry}|${form.dataset.plate}`] = false;
+        this._render();
+      }
+    } else if (action === "add-schedule") {
+      const start = `${values.date}T${values.from}:00`;
+      let endDate = values.date;
+      if (values.until <= values.from) {
+        const next = new Date(`${values.date}T00:00:00`);
+        next.setDate(next.getDate() + 1);
+        endDate = `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
+      }
+      const event = { summary: values.guest, dtstart: start, dtend: `${endDate}T${values.until}:00` };
+      const rule = REPEATS[values.repeat];
+      if (rule) {
+        const day = RRULE_DAYS[new Date(`${values.date}T12:00:00`).getDay()];
+        event.rrule = rule.startsWith("FREQ=WEEKLY") ? `${rule};BYDAY=${day}` : rule;
+      }
+      await this._call({ type: "calendar/event/create", entity_id: values.calendar, event });
+      if (!this._error) {
+        await this._call({ type: "parkstart/schedule/refresh", entry_id: form.dataset.entry });
+      }
+    }
+  }
+}
+
+const STYLE = `
+  :host { display: block; background: var(--primary-background-color); min-height: 100vh;
+    color: var(--primary-text-color); font-family: var(--paper-font-body1_-_font-family, inherit); }
+  .toolbar { display: flex; align-items: center; height: var(--header-height, 56px); padding: 0 12px;
+    background: var(--app-header-background-color, var(--primary-color, #03a9f4));
+    color: var(--app-header-text-color, white); font-size: 20px; }
+  .title { margin-left: 8px; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
+    box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); padding: 16px; }
+  h2 { margin: 0 0 12px; font-size: 18px; font-weight: 500; }
+  h3 { margin: 20px 0 8px; font-size: 15px; font-weight: 500; }
+  .stats { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+  .stat span { display: block; color: var(--secondary-text-color); font-size: 13px; }
+  .stat strong { font-size: 22px; font-weight: 500; }
+  .portal { margin-left: auto; color: var(--primary-color, #03a9f4); }
+  .guest { border-top: 1px solid var(--divider-color); padding: 12px 0; }
+  .guest:first-of-type { border-top: none; }
+  .guest-main { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .guest-text { flex: 1; min-width: 160px; }
+  .sub { font-size: 13px; color: var(--secondary-text-color); margin-top: 2px; }
+  .sub.warn { color: var(--warning-color, #c77700); }
+  .on { color: var(--success-color, #2e7d32); font-weight: 500; }
+  .muted { color: var(--secondary-text-color); }
+  .plate { background: #f6c700; color: #111; font-weight: 700; letter-spacing: 1px; padding: 4px 10px;
+    border-radius: 4px; border: 2px solid #111; font-family: monospace; font-size: 15px; min-width: 76px;
+    text-align: center; }
+  .chip { background: var(--secondary-background-color); border-radius: 10px; padding: 1px 8px; }
+  .actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .park-until { font-size: 13px; color: var(--secondary-text-color); }
+  button { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, white); border: none;
+    border-radius: 6px; padding: 7px 14px; cursor: pointer; font: inherit; }
+  button[disabled] { opacity: .5; cursor: default; }
+  button.flat { background: transparent; color: var(--primary-color, #03a9f4); padding: 7px 8px; }
+  button.danger { color: var(--error-color, #c62828); }
+  button.stop { background: var(--error-color, #c62828); }
+  input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--divider-color);
+    background: var(--card-background-color); color: var(--primary-text-color); }
+  .plate-input { text-transform: uppercase; width: 140px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .add { margin-top: 12px; }
+  .settings { margin: 12px 0 0 88px; display: grid; gap: 8px; max-width: 520px; }
+  .settings label, .grid label { display: grid; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px;
+    align-items: end; }
+  .error { background: var(--error-color, #c62828); color: white; padding: 8px 12px; border-radius: 6px; }
+  .switch input { width: 20px; height: 20px; }
+  @media (max-width: 600px) { .settings { margin-left: 0; } }
+`;
+
+customElements.define("parkstart-panel", ParkStartPanel);

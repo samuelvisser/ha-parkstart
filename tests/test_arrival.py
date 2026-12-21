@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import timedelta
-
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
@@ -42,7 +41,7 @@ async def test_arrival_and_departure(
 
     timers: list[tuple[timedelta, object]] = []
 
-    def fake_call_later(_hass, delay, action):  # noqa: ANN001, ANN202
+    def fake_call_later(_hass, delay, action):
         timers.append((delay, action))
         return lambda: timers.remove((delay, action))
 

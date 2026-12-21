@@ -63,6 +63,8 @@ class Visit:
     start: datetime
     end: datetime
     recurring: bool
+    uid: str | None = None
+    rrule: str | None = None
 
     @property
     def key(self) -> str:
@@ -131,9 +133,7 @@ class ScheduleManager:
             )
         )
         self._unsubs.append(
-            async_track_state_change_event(
-                self.hass, self._calendars, self._async_calendar_changed
-            )
+            async_track_state_change_event(self.hass, self._calendars, self._async_calendar_changed)
         )
 
     @callback
@@ -195,6 +195,8 @@ class ScheduleManager:
                         start=start,
                         end=end,
                         recurring=bool(event.rrule or event.recurrence_id),
+                        uid=event.uid,
+                        rrule=event.rrule,
                     )
                 )
         return sorted(visits, key=lambda v: v.start)

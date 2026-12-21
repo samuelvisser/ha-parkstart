@@ -68,9 +68,7 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    async def _async_check(
-        self, url: str, email: str, password: str
-    ) -> tuple[int, dict[str, str]]:
+    async def _async_check(self, url: str, email: str, password: str) -> tuple[int, dict[str, str]]:
         """Log in once and count the permits. Returns (permits, errors)."""
         session = async_create_clientsession(self.hass, cookie_jar=CookieJar(unsafe=True))
         client = ParkStartClient(session, url, email, password)
@@ -89,9 +87,7 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
             return 0, {"base": "no_permits"}
         return len(permits), {}
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
@@ -134,9 +130,7 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
             errors=errors,
         )
 
-    async def async_step_reauth(
-        self, entry_data: Mapping[str, Any]
-    ) -> ConfigFlowResult:
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()
 
     async def async_step_reauth_confirm(
@@ -174,9 +168,7 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
 class ParkStartOptionsFlow(OptionsFlow):
     """Change how parking starts and which calendars hold the schedules."""
 
-    async def async_step_init(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
@@ -195,7 +187,10 @@ class ParkStartOptionsFlow(OptionsFlow):
                     default=options.get(CONF_DEFAULT_DURATION, DEFAULT_DURATION_HOURS),
                 ): NumberSelector(
                     NumberSelectorConfig(
-                        min=0.5, max=24, step=0.5, unit_of_measurement="h",
+                        min=0.5,
+                        max=24,
+                        step=0.5,
+                        unit_of_measurement="h",
                         mode=NumberSelectorMode.BOX,
                     )
                 ),
@@ -204,7 +199,10 @@ class ParkStartOptionsFlow(OptionsFlow):
                     default=options.get(CONF_MAX_DURATION, DEFAULT_MAX_DURATION_HOURS),
                 ): NumberSelector(
                     NumberSelectorConfig(
-                        min=1, max=24 * 31, step=1, unit_of_measurement="h",
+                        min=1,
+                        max=24 * 31,
+                        step=1,
+                        unit_of_measurement="h",
                         mode=NumberSelectorMode.BOX,
                     )
                 ),
@@ -215,15 +213,21 @@ class ParkStartOptionsFlow(OptionsFlow):
                     CONF_LOOKAHEAD_DAYS,
                     default=options.get(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS),
                 ): NumberSelector(
-                    NumberSelectorConfig(min=7, max=365, step=1, unit_of_measurement="d",
-                                         mode=NumberSelectorMode.BOX)
+                    NumberSelectorConfig(
+                        min=7, max=365, step=1, unit_of_measurement="d", mode=NumberSelectorMode.BOX
+                    )
                 ),
                 vol.Required(
                     CONF_SCAN_INTERVAL,
                     default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES),
                 ): NumberSelector(
-                    NumberSelectorConfig(min=1, max=60, step=1, unit_of_measurement="min",
-                                         mode=NumberSelectorMode.BOX)
+                    NumberSelectorConfig(
+                        min=1,
+                        max=60,
+                        step=1,
+                        unit_of_measurement="min",
+                        mode=NumberSelectorMode.BOX,
+                    )
                 ),
             }
         )

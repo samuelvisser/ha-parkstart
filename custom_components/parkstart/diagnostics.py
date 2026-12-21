@@ -24,9 +24,7 @@ async def async_get_config_entry_diagnostics(
         "entry": async_redact_data(dict(entry.data), TO_REDACT),
         "options": dict(entry.options),
         "permits": [asdict(p) for p in data.permits.values()],
-        "plates": async_redact_data(
-            [asdict(p) for p in data.all_plates()], TO_REDACT
-        ),
+        "plates": async_redact_data([asdict(p) for p in data.all_plates()], TO_REDACT),
         "sessions": async_redact_data([asdict(s) for s in data.sessions], TO_REDACT),
         "schedules": len(schedule.next_visits) if schedule else 0,
     }

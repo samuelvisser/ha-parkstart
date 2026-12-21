@@ -37,9 +37,7 @@ _TOKEN_RE = re.compile(
 )
 _FORM_RE = re.compile(r"<form\b[^>]*>.*?</form>", re.IGNORECASE | re.DOTALL)
 _ACTION_RE = re.compile(r'\baction="([^"]*)"', re.IGNORECASE)
-_CAPTCHA_RE = re.compile(
-    r'name="ShowCaptcha"[^>]*value="True"|g-recaptcha', re.IGNORECASE
-)
+_CAPTCHA_RE = re.compile(r'name="ShowCaptcha"[^>]*value="True"|g-recaptcha', re.IGNORECASE)
 _PLAN_SESSION_RE = re.compile(r"planSession\.init\(\s*'(.*?)'\s*\)\s*;", re.DOTALL)
 _PLATE_CLEAN_RE = re.compile(r"[^A-Z0-9]")
 
@@ -73,9 +71,7 @@ def normalize_plate(plate: str) -> str:
 
 def _to_portal_time(value: datetime) -> str:
     """Format a time as the portal expects it: UTC, whole minutes, ending in Z."""
-    return value.astimezone(UTC).replace(second=0, microsecond=0).strftime(
-        "%Y-%m-%dT%H:%M:%S.000Z"
-    )
+    return value.astimezone(UTC).replace(second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _from_portal_time(value: str) -> datetime:
@@ -230,13 +226,9 @@ class ParkStartClient:
         self._session.cookie_jar.clear()
         self._logged_in = False
         try:
-            async with self._session.get(
-                self._url("/"), timeout=REQUEST_TIMEOUT
-            ) as resp:
+            async with self._session.get(self._url("/"), timeout=REQUEST_TIMEOUT) as resp:
                 if resp.status != 200:
-                    raise ParkStartConnectionError(
-                        f"Login page answered {resp.status}"
-                    )
+                    raise ParkStartConnectionError(f"Login page answered {resp.status}")
                 page = await resp.text()
                 page_url = str(resp.url)
 
@@ -244,9 +236,7 @@ class ParkStartClient:
                 raise ParkStartCaptchaError(
                     "The portal asks for a captcha; log in once on its website first"
                 )
-            form = next(
-                (f for f in _FORM_RE.findall(page) if "Password" in f), page
-            )
+            form = next((f for f in _FORM_RE.findall(page) if "Password" in f), page)
             token = _TOKEN_RE.search(form) or _TOKEN_RE.search(page)
             if token is None:
                 raise ParkStartConnectionError("No login form found on the portal")
@@ -270,12 +260,8 @@ class ParkStartClient:
                 timeout=REQUEST_TIMEOUT,
             ) as resp:
                 location = resp.headers.get("Location", "")
-                has_cookie = AUTH_COOKIE in resp.cookies and bool(
-                    resp.cookies[AUTH_COOKIE].value
-                )
-                if resp.status in (301, 302, 303) and (
-                    has_cookie or "/Customer" in location
-                ):
+                has_cookie = AUTH_COOKIE in resp.cookies and bool(resp.cookies[AUTH_COOKIE].value)
+                if resp.status in (301, 302, 303) and (has_cookie or "/Customer" in location):
                     self._logged_in = True
                     return
                 body = await resp.text()
@@ -322,16 +308,12 @@ class ParkStartClient:
             elif form is not None:
                 kwargs["data"] = form
             try:
-                async with self._session.request(
-                    method, self._url(path), **kwargs
-                ) as resp:
+                async with self._session.request(method, self._url(path), **kwargs) as resp:
                     status = resp.status
                     content_type = resp.headers.get("Content-Type", "")
                     text = await resp.text()
             except (aiohttp.ClientError, TimeoutError) as err:
-                raise ParkStartConnectionError(
-                    f"Could not reach the portal: {err}"
-                ) from err
+                raise ParkStartConnectionError(f"Could not reach the portal: {err}") from err
 
             redirected = status in (301, 302, 303, 401)
             is_html = "html" in content_type and expect_json
@@ -342,9 +324,7 @@ class ParkStartClient:
                 if attempt == 1 and (redirected or retry_unexpected_html):
                     _LOGGER.debug("Session expired at %s, logging in again", path)
                     continue
-                raise ParkStartConnectionError(
-                    f"The portal gave an unexpected answer to {path}"
-                )
+                raise ParkStartConnectionError(f"The portal gave an unexpected answer to {path}")
             if status >= 400:
                 raise ParkStartConnectionError(f"{path} answered {status}")
             if not expect_json:
@@ -354,16 +334,12 @@ class ParkStartClient:
             try:
                 return json.loads(text)
             except ValueError as err:
-                raise ParkStartConnectionError(
-                    f"{path} did not answer with JSON"
-                ) from err
+                raise ParkStartConnectionError(f"{path} did not answer with JSON") from err
         raise ParkStartConnectionError(f"Could not complete {path}")  # pragma: no cover
 
     async def _plan_session_model(self) -> dict[str, Any]:
         """Read the data model the planning page embeds (permits, start template)."""
-        page = await self._request(
-            "GET", "/Customer/PlanSession", expect_json=False, referer="/"
-        )
+        page = await self._request("GET", "/Customer/PlanSession", expect_json=False, referer="/")
         match = _PLAN_SESSION_RE.search(page)
         if match is None:
             # Not the planning page, probably the login page of an expired session.

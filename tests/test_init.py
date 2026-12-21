@@ -16,7 +16,6 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.parkstart.config_flow import portal_url
 from custom_components.parkstart.const import (
-    CONF_MAX_DURATION,
     CONF_PORTAL,
     CONF_PORTAL_URL,
     DOMAIN,
@@ -25,15 +24,9 @@ from custom_components.parkstart.const import (
 from .fake_portal import EMAIL, PASSWORD, PortalState
 
 
-def _local(dt_str: str) -> str:
-    return dt_str
-
-
 def test_portal_url() -> None:
     assert portal_url("Gouda") == "https://parkstart-gouda.parkpermit.eu"
-    assert portal_url("Alphen aan den Rijn") == (
-        "https://parkstart-alphenaandenrijn.parkpermit.eu"
-    )
+    assert portal_url("Alphen aan den Rijn") == ("https://parkstart-alphenaandenrijn.parkpermit.eu")
     assert portal_url("https://parkstart-x.parkpermit.eu/Customer") == (
         "https://parkstart-x.parkpermit.eu"
     )
@@ -80,10 +73,16 @@ async def test_turn_off_stops_running_session(
 ) -> None:
     now = dt_util.now().astimezone(dt_util.get_time_zone("Europe/Amsterdam"))
     portal_state.sessions = [
-        {"id": 42, "permitId": 10001, "lp": "XX000X", "lpDescription": "Visitor A",
-         "timeStartUtc": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"),
-         "timeEndUtc": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"),
-         "costMoney": 1.0, "isActive": True}
+        {
+            "id": 42,
+            "permitId": 10001,
+            "lp": "XX000X",
+            "lpDescription": "Visitor A",
+            "timeStartUtc": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"),
+            "timeEndUtc": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"),
+            "costMoney": 1.0,
+            "isActive": True,
+        }
     ]
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
