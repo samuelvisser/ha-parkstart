@@ -18,9 +18,9 @@ CONF_SIGN_IN_PAUSE: Final = "sign_in_pause"
 CONF_START_DELAY: Final = "start_delay"
 # Optional: the HomeKit bridge the ParkStart page can put guest switches on.
 CONF_HOMEKIT_BRIDGE: Final = "homekit_bridge"
-# Optional: a template for the name a guest's switch gets on that bridge, with
-# the variables name (the guest's label, or the plate), label and plate.
-CONF_HOMEKIT_NAME: Final = "homekit_name"
+# Optional: a template for the full name of each guest's switch (and so its
+# name in HomeKit, Google Home and voice assistants). See GUEST_NAME_VARIABLES.
+CONF_NAME_TEMPLATE: Final = "name_template"
 CONF_DEFAULT_END: Final = "default_end"
 CONF_DEFAULT_DURATION: Final = "default_duration"
 CONF_CALENDARS: Final = "calendars"

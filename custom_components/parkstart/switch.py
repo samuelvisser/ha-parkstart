@@ -9,8 +9,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import Plate
+from .const import CONF_NAME_TEMPLATE
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
-from .entity import ParkStartEntity, device_info, sync_dynamic_entities
+from .entity import ParkStartEntity, device_info, guest_name, sync_dynamic_entities
 from .schedule import ScheduleManager
 
 PARALLEL_UPDATES = 1
@@ -78,7 +79,17 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
         self._key = key
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_guest_{key}"
         plate = self._plate
-        self._attr_name = plate.name if plate else key.split("_", 1)[-1]
+        entry = coordinator.config_entry
+        if plate and (
+            full := guest_name(
+                coordinator.hass, entry.options.get(CONF_NAME_TEMPLATE), plate, entry.title
+            )
+        ):
+            # The template makes the whole name, without the device's in front.
+            self._attr_has_entity_name = False
+            self._attr_name = full
+        else:
+            self._attr_name = plate.name if plate else key.split("_", 1)[-1]
 
     @property
     def _plate(self) -> Plate | None:

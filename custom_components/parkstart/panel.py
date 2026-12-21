@@ -18,13 +18,7 @@ from homeassistant.util import dt as dt_util
 from . import homekit
 from .api import Plate, normalize_plate
 from .arrival import GuestSettings
-from .const import (
-    CONF_CALENDARS,
-    CONF_HOMEKIT_BRIDGE,
-    CONF_HOMEKIT_NAME,
-    DOMAIN,
-    PERMIT_TYPE_RESIDENT,
-)
+from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN, PERMIT_TYPE_RESIDENT
 from .coordinator import ParkStartCoordinator
 
 PANEL_URL_PATH = "parkstart"
@@ -160,46 +154,6 @@ def _guest_entities(
                     registry.async_get_entity_id("switch", DOMAIN, f"{entry_id}_visit_{series_key}")
                 )
     return [entity_id for entity_id in ids if entity_id]
-
-
-def _homekit_names(
-    hass: HomeAssistant, coordinator: ParkStartCoordinator, plate: Plate
-) -> dict[str, str | None]:
-    """The HomeKit name of a guest's switch, from the name template if there is one."""
-    entity_id = er.async_get(hass).async_get_entity_id(
-        "switch",
-        DOMAIN,
-        f"{coordinator.config_entry.entry_id}_guest_{plate.permit_id}_{plate.plate}",
-    )
-    if entity_id is None:
-        return {}
-    name = homekit.render_name(
-        hass,
-        coordinator.config_entry.options.get(CONF_HOMEKIT_NAME),
-        name=plate.name,
-        label=plate.label,
-        plate=plate.plate,
-    )
-    return {entity_id: name}
-
-
-@callback
-def async_sync_homekit_names(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> None:
-    """Give the guests already on the bridge the names the template makes now.
-
-    Without a template nothing is touched, so names set in the HomeKit Bridge
-    options by hand stay.
-    """
-    options = coordinator.config_entry.options
-    bridge = homekit.bridge(hass, options.get(CONF_HOMEKIT_BRIDGE))
-    if bridge is None or not options.get(CONF_HOMEKIT_NAME) or coordinator.data is None:
-        return
-    names: dict[str, str | None] = {}
-    for plate in coordinator.data.all_plates():
-        for entity_id, name in _homekit_names(hass, coordinator, plate).items():
-            if homekit.shows(bridge, entity_id):
-                names[entity_id] = name
-    homekit.async_set_names(hass, bridge, names)
 
 
 def _overview(hass: HomeAssistant) -> dict[str, Any]:
@@ -376,13 +330,7 @@ async def ws_guest_homekit(
     plate = coordinator.find_plate(msg["plate"], msg.get("permit_id"))
     if plate is None:
         raise HomeAssistantError(f"{normalize_plate(msg['plate'])} is not a saved guest")
-    homekit.async_set_shown(
-        hass,
-        bridge,
-        _guest_entities(hass, coordinator, plate),
-        msg["enabled"],
-        _homekit_names(hass, coordinator, plate),
-    )
+    homekit.async_set_shown(hass, bridge, _guest_entities(hass, coordinator, plate), msg["enabled"])
     # HomeKit's options are not ParkStart's: tell open pages to show the change.
     hass.bus.async_fire("parkstart_accounts_changed")
 

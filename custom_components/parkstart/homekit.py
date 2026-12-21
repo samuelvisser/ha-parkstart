@@ -8,28 +8,22 @@ of anything else (as a filter built on domains or globs can).
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError, TemplateError
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entityfilter import (
     CONF_EXCLUDE_ENTITIES,
     CONF_INCLUDE_ENTITIES,
     EntityFilter,
     convert_filter,
 )
-from homeassistant.helpers.template import Template
-
-_LOGGER = logging.getLogger(__name__)
 
 HOMEKIT_DOMAIN = "homekit"
 # Keys of the HomeKit Bridge integration's options.
 _FILTER = "filter"
-_ENTITY_CONFIG = "entity_config"
-_NAME = "name"
 _MODE = "mode"
 _MODE_ACCESSORY = "accessory"
 _FILTER_KEYS = (
@@ -58,18 +52,6 @@ def bridge(hass: HomeAssistant, entry_id: str | None) -> ConfigEntry | None:
     return next((e for e in bridges(hass) if e.entry_id == entry_id), None)
 
 
-def render_name(hass: HomeAssistant, template: str | None, **variables: Any) -> str | None:
-    """A name from the user's template, or None for the entity's own name."""
-    if not template or not template.strip():
-        return None
-    try:
-        name = Template(template, hass).async_render(variables, parse_result=False)
-    except TemplateError as err:
-        _LOGGER.warning("Can't render the HomeKit name template %r: %s", template, err)
-        return None
-    return " ".join(name.split()) or None
-
-
 def _filter_config(entry: ConfigEntry) -> dict[str, list[str]]:
     stored = entry.options.get(_FILTER) or {}
     return {key: list(stored.get(key) or []) for key in _FILTER_KEYS}
@@ -91,41 +73,11 @@ def shows_all(entry: ConfigEntry, entity_ids: Iterable[str]) -> bool:
     return bool(ids) and all(check(entity_id) for entity_id in ids)
 
 
-def _named(entry: ConfigEntry, names: Mapping[str, str | None]) -> dict[str, dict[str, Any]]:
-    """The bridge's per-entity settings with the given names set or cleared."""
-    config = {k: dict(v) for k, v in (entry.options.get(_ENTITY_CONFIG) or {}).items()}
-    for entity_id, name in names.items():
-        settings = config.setdefault(entity_id, {})
-        if name:
-            settings[_NAME] = name
-        else:
-            settings.pop(_NAME, None)
-        if not settings:
-            del config[entity_id]
-    return config
-
-
-def async_set_names(
-    hass: HomeAssistant, entry: ConfigEntry, names: Mapping[str, str | None]
-) -> None:
-    """Set the names the bridge gives entities (None: their own name)."""
-    config = _named(entry, names)
-    if config != (entry.options.get(_ENTITY_CONFIG) or {}):
-        hass.config_entries.async_update_entry(
-            entry, options={**entry.options, _ENTITY_CONFIG: config}
-        )
-
-
 def async_set_shown(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    entity_ids: Iterable[str],
-    show: bool,
-    names: Mapping[str, str | None] | None = None,
+    hass: HomeAssistant, entry: ConfigEntry, entity_ids: Iterable[str], show: bool
 ) -> None:
     """Show or hide the entities on the bridge, leaving everything else as it is.
 
-    Names, if given, are what the bridge calls the entities while it shows them.
     The bridge reloads by itself when its options change.
     """
     ids = list(entity_ids)
@@ -142,6 +94,8 @@ def async_set_shown(
                 new[CONF_INCLUDE_ENTITIES].remove(entity_id)
             if _filter(new)(entity_id):
                 new[CONF_EXCLUDE_ENTITIES].append(entity_id)
+    if new == old:
+        return
 
     before, after = _filter(old), _filter(new)
     changed = [
@@ -154,14 +108,6 @@ def async_set_shown(
             f"Can't change only these entities with the filter of {entry.title}; "
             "change it in the HomeKit Bridge options instead"
         )
-    # A hidden entity keeps no name of ours, so it comes back under its own.
-    config = _named(entry, (names or {}) if show else dict.fromkeys(ids))
-    options = dict(entry.options)
-    if new != old:
-        stored: dict[str, Any] = dict(entry.options.get(_FILTER) or {})
-        stored.update(new)
-        options[_FILTER] = stored
-    if config != (entry.options.get(_ENTITY_CONFIG) or {}):
-        options[_ENTITY_CONFIG] = config
-    if options != dict(entry.options):
-        hass.config_entries.async_update_entry(entry, options=options)
+    stored: dict[str, Any] = dict(entry.options.get(_FILTER) or {})
+    stored.update(new)
+    hass.config_entries.async_update_entry(entry, options={**entry.options, _FILTER: stored})

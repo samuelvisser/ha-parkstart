@@ -65,10 +65,13 @@ Plates on a resident permit, such as your own car, are listed apart under *Resid
 To put guests in Apple Home, pick a *HomeKit bridge for guests* in the options (off by default).
 Each guest then gets an *Add to HomeKit* button (and *Remove from HomeKit* once added), which puts the guest's switch, and the next-visit
 switch of their schedules, on that bridge. A bridge whose filter can't take one entity without
-changing others is left alone, with a message. An optional *HomeKit name for guests* template sets
-the name the switch gets in HomeKit, such as `Parking {{ name }}` (variables: `name`, `label`,
-`plate`). Changing the template renames guests already on the bridge, but the Home app may keep an
-old name: remove the guest from HomeKit and add it again to pick up the new one.
+changing others is left alone, with a message.
+
+Guest switches are called after the account and the guest, such as *Parking Visitor A*. An optional
+*Guest switch name* template in the options sets the whole name instead, such as `{{ name }} parking`
+(variables: `name`, `label`, `plate`, `account`). HomeKit, Google Home and voice assistants use that
+name too; the Home app may keep the old name of a switch it already has until you remove it from
+HomeKit and add it again.
 
 A guest switch waits 15 seconds before it really starts (paid) parking, and shows as on meanwhile,
 with `start_pending_until`. Turn it off within that time and nothing is started. Set this *undo

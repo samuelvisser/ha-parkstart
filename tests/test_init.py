@@ -260,9 +260,7 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
     assert entry.options["permit_types"] == {"10001": "resident"}
 
 
-async def test_options_flow_homekit_name(hass: HomeAssistant, entry: MockConfigEntry) -> None:
-    bridge = MockConfigEntry(domain="homekit", title="Test Bridge", options={"mode": "bridge"})
-    bridge.add_to_hass(hass)
+async def test_name_template(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     values = {
         "default_end": "end_of_day",
         "default_duration": 4,
@@ -272,15 +270,15 @@ async def test_options_flow_homekit_name(hass: HomeAssistant, entry: MockConfigE
         "scan_interval": 5,
         "start_delay": 15,
         "sign_in_pause": 15,
-        "homekit_bridge": bridge.entry_id,
     }
+    assert hass.states.get("switch.parking_visitor_a").name == "Parking Visitor A"
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**values, "homekit_name": "{{ '' }}"}
+        result["flow_id"], {**values, "name_template": "{{ '' }}"}
     )
-    assert result["errors"] == {"homekit_name": "invalid_template"}
+    assert result["errors"] == {"name_template": "invalid_template"}
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {**values, "homekit_name": "Parking {{ name }}"}
+        result["flow_id"], {**values, "name_template": "{{ name }} parks ({{ plate }})"}
     )
     product = next(iter(result["data_schema"].schema))
     result = await hass.config_entries.options.async_configure(
@@ -288,7 +286,10 @@ async def test_options_flow_homekit_name(hass: HomeAssistant, entry: MockConfigE
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert entry.options["homekit_name"] == "Parking {{ name }}"
+    assert entry.options["name_template"] == "{{ name }} parks ({{ plate }})"
+    # The whole name comes from the template; the entity id stays.
+    state = hass.states.get("switch.parking_visitor_a")
+    assert state.name == "Visitor A parks (XX000X)"
 
 
 async def test_diagnostics_hide_personal_fields(
