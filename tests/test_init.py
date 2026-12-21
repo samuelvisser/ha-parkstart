@@ -323,6 +323,34 @@ async def test_guest_devices(
     assert devices.async_get(device.id) is None
 
 
+async def test_guest_device_parked_until_and_triggers(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A guest's device shows until when the car parks and has triggers of its own."""
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.parkstart.device_trigger import (
+        _event_data,
+        async_get_triggers,
+    )
+
+    assert hass.states.get("sensor.parking_xx000x_parked_until").state == "unknown"
+    _portal_session(portal_state, timedelta(hours=1), timedelta(hours=2))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("sensor.parking_xx000x_parked_until").state not in (
+        "unknown",
+        "unavailable",
+    )
+
+    guest_device = er.async_get(hass).async_get("switch.parking_xx000x").device_id
+    assert await async_get_triggers(hass, guest_device)
+    assert _event_data(hass, guest_device) == {
+        "config_entry_id": entry.entry_id,
+        "license_plate": "XX000X",
+    }
+
+
 async def test_diagnostics_hide_personal_fields(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:

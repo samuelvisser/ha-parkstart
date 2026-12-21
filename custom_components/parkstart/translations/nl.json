@@ -102,11 +102,17 @@
       },
       "balance_permit": {
         "name": "Saldo {permit}"
+      },
+      "parked_until": {
+        "name": "Geparkeerd tot"
       }
     },
     "switch": {
       "next_visit": {
         "name": "{name} volgend bezoek"
+      },
+      "guest_next_visit": {
+        "name": "Volgend bezoek"
       }
     }
   },

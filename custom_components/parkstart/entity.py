@@ -14,6 +14,7 @@ from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.template import Template
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import slugify
 
 from .api import Plate
 from .const import CONF_NAME_TEMPLATE, DOMAIN
@@ -56,6 +57,30 @@ def device_info(entry: ParkStartConfigEntry) -> DeviceInfo:
     )
 
 
+def plate_key(plate: Plate) -> str:
+    """A guest's key: the permit id and the plate (a plate can be on two permits)."""
+    return f"{plate.permit_id}_{plate.plate}"
+
+
+def guest_entity_id(
+    domain: str, entry: ParkStartConfigEntry, plate: Plate, suffix: str = ""
+) -> str:
+    """The entity id a guest's new entity gets: the account's and the plate, never
+    the guest's name (names change, a plate doesn't)."""
+    return f"{domain}.{slugify(' '.join(filter(None, (entry.title, plate.plate, suffix))))}"
+
+
+def guest_of_device(hass: HomeAssistant, device: dr.DeviceEntry) -> tuple[str, str] | None:
+    """The account (config entry id) and plate of a guest's device, if it is one."""
+    for domain, ident in device.identifiers:
+        if domain != DOMAIN or "_guest_" not in ident:
+            continue
+        entry_id, key = ident.split("_guest_", 1)
+        if hass.config_entries.async_get_entry(entry_id):
+            return entry_id, key.rsplit("_", 1)[-1]
+    return None
+
+
 def guest_device_id(entry: ParkStartConfigEntry, key: str) -> str:
     """The identifier of a guest's device, by the guest's key (permit id and plate)."""
     return f"{entry.entry_id}_guest_{key}"
@@ -95,6 +120,32 @@ def remove_stale_guest_devices(
         idents = {i for d, i in device.identifiers if d == DOMAIN and i.startswith(prefix)}
         if idents and not idents & wanted:
             registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+
+
+class GuestEntity(CoordinatorEntity[ParkStartCoordinator]):
+    """An entity on a guest's own device, following that guest's plate."""
+
+    _attr_has_entity_name = True
+
+    def __init__(self, coordinator: ParkStartCoordinator, key: str) -> None:
+        super().__init__(coordinator)
+        self._key = key
+        self._attr_device_info = guest_device_info(
+            coordinator.hass, coordinator.config_entry, key, self._plate
+        )
+
+    @property
+    def _plate(self) -> Plate | None:
+        if self.coordinator.data is None:
+            return None
+        return next(
+            (p for p in self.coordinator.data.all_plates() if plate_key(p) == self._key),
+            None,
+        )
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._plate is not None
 
 
 class ParkStartEntity(CoordinatorEntity[ParkStartCoordinator]):

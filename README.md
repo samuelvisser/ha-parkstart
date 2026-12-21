@@ -68,7 +68,9 @@ switch of their schedules, on that bridge. A bridge whose filter can't take one 
 changing others is left alone, with a message.
 
 Each guest has a device of its own under the account's, with the licence plate as its model, so the
-plate shows in the device page and in HomeKit's accessory details. Guests are called after the
+plate shows in the device page and in HomeKit's accessory details. The device holds the guest's
+switch, a *Parked until* sensor, the *Next visit* switch of the guest's schedules, and device
+triggers (parking started, ended, failed, time limit) for that guest only. Guests are called after the
 account and the guest, such as *Parking Visitor A*; an optional *Guest switch name* template in the
 options sets the whole name instead, such as `{{ name }} parking` (variables: `name`, `label`,
 `plate`, `account`). HomeKit, Google Home and voice assistants use that name too; the Home app may

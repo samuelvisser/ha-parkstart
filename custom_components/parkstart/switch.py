@@ -7,24 +7,20 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
-from homeassistant.util import slugify
 
-from .api import Plate
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
 from .entity import (
-    ParkStartEntity,
+    GuestEntity,
     device_info,
     guest_device_info,
+    guest_entity_id,
+    plate_key,
     remove_stale_guest_devices,
     sync_dynamic_entities,
 )
 from .schedule import ScheduleManager
 
 PARALLEL_UPDATES = 1
-
-
-def _plate_key(plate: Plate) -> str:
-    return f"{plate.permit_id}_{plate.plate}"
 
 
 async def async_setup_entry(
@@ -45,13 +41,13 @@ async def async_setup_entry(
             entry,
             "switch",
             guest_prefix,
-            lambda: (_plate_key(p) for p in coordinator.data.all_plates()),
+            lambda: (plate_key(p) for p in coordinator.data.all_plates()),
             lambda key: GuestParkingSwitch(coordinator, key),
             async_add_entities,
             known_guests,
         )
         remove_stale_guest_devices(
-            hass, entry, (_plate_key(p) for p in coordinator.data.all_plates())
+            hass, entry, (plate_key(p) for p in coordinator.data.all_plates())
         )
 
     sync_guests()
@@ -80,37 +76,18 @@ async def async_setup_entry(
     entry.async_on_unload(schedule.async_add_listener(sync_series))
 
 
-class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
+class GuestParkingSwitch(GuestEntity, SwitchEntity):
     """On while the guest's car may park; turning it on starts paid parking."""
 
     def __init__(self, coordinator: ParkStartCoordinator, key: str) -> None:
-        super().__init__(coordinator)
-        self._key = key
+        super().__init__(coordinator, key)
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_guest_{key}"
-        # Each guest has a device of its own, named after the guest; the switch is
-        # its main feature, so it goes by the device's name.
+        # The guest's device is named after the guest; this switch is its main
+        # feature, so it goes by the device's name.
         self._attr_name = None
-        plate = self._plate
-        entry = coordinator.config_entry
-        self._attr_device_info = guest_device_info(coordinator.hass, entry, key, plate)
-        # A new switch's entity id is the account's and the plate, never the guest's
-        # name: names change, a plate doesn't, and a guest saved again under a new
-        # plate gets a new entity id. Entities already registered keep theirs.
-        if plate:
-            self.entity_id = f"switch.{slugify(f'{entry.title} {plate.plate}')}"
-
-    @property
-    def _plate(self) -> Plate | None:
-        if self.coordinator.data is None:
-            return None
-        return next(
-            (p for p in self.coordinator.data.all_plates() if _plate_key(p) == self._key),
-            None,
-        )
-
-    @property
-    def available(self) -> bool:
-        return super().available and self._plate is not None
+        if plate := self._plate:
+            # Entities already registered keep their entity id.
+            self.entity_id = guest_entity_id("switch", coordinator.config_entry, plate)
 
     @property
     def is_on(self) -> bool:
@@ -192,11 +169,20 @@ class NextVisitSwitch(SwitchEntity):
         self._series_key = series_key
         entry = coordinator.config_entry
         self._attr_unique_id = f"{entry.entry_id}_visit_{series_key}"
-        self._attr_device_info = device_info(entry)
         visit = self._schedule.next_visits.get(series_key)
-        self._attr_translation_placeholders = {
-            "name": visit.summary if visit else series_key.rsplit("|", 1)[-1]
-        }
+        guest = coordinator.find_guest(visit.summary) if visit else None
+        if guest:
+            # A visit of a saved guest belongs on that guest's device.
+            self._attr_device_info = guest_device_info(
+                coordinator.hass, entry, plate_key(guest), guest
+            )
+            self._attr_translation_key = "guest_next_visit"
+            self.entity_id = guest_entity_id("switch", entry, guest, "next visit")
+        else:
+            self._attr_device_info = device_info(entry)
+            self._attr_translation_placeholders = {
+                "name": visit.summary if visit else series_key.rsplit("|", 1)[-1]
+            }
 
     @property
     def _schedule(self) -> ScheduleManager:

@@ -6,12 +6,18 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
-from .entity import ParkStartEntity
+from .entity import (
+    GuestEntity,
+    ParkStartEntity,
+    guest_entity_id,
+    plate_key,
+    sync_dynamic_entities,
+)
 
 PARALLEL_UPDATES = 0
 
@@ -30,6 +36,27 @@ async def async_setup_entry(
         BalanceSensor(coordinator, permit_id) for permit_id in coordinator.data.balances
     )
     async_add_entities(entities)
+
+    # Each guest's device shows until when the guest's car is parked.
+    known: set[str] = set()
+
+    @callback
+    def sync_guests() -> None:
+        if coordinator.data is None:
+            return
+        sync_dynamic_entities(
+            hass,
+            entry,
+            "sensor",
+            f"{entry.entry_id}_parked_until_",
+            lambda: (plate_key(p) for p in coordinator.data.all_plates()),
+            lambda key: ParkedUntilSensor(coordinator, key),
+            async_add_entities,
+            known,
+        )
+
+    sync_guests()
+    entry.async_on_unload(coordinator.async_add_listener(sync_guests))
 
 
 class ActiveSessionsSensor(ParkStartEntity, SensorEntity):
@@ -127,3 +154,26 @@ class BalanceSensor(ParkStartEntity, SensorEntity):
             "permit": permit.title if permit else None,
             "resets_at": balance.resets_at if balance else None,
         }
+
+
+class ParkedUntilSensor(GuestEntity, SensorEntity):
+    """When the guest's parking ends; unknown while the car isn't parked."""
+
+    _attr_translation_key = "parked_until"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+
+    def __init__(self, coordinator: ParkStartCoordinator, key: str) -> None:
+        super().__init__(coordinator, key)
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_parked_until_{key}"
+        if plate := self._plate:
+            self.entity_id = guest_entity_id(
+                "sensor", coordinator.config_entry, plate, "parked until"
+            )
+
+    @property
+    def native_value(self) -> datetime | None:
+        plate = self._plate
+        if plate is None:
+            return None
+        running = self.coordinator.running_session(plate.plate, plate.permit_id)
+        return running.end if running else None
