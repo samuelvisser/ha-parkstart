@@ -17,6 +17,7 @@ from custom_components.parkstart.config_flow import portal_url
 from custom_components.parkstart.const import (
     CONF_PORTAL,
     CONF_PORTAL_URL,
+    DEFAULT_NAME_TEMPLATE,
     DOMAIN,
     VERSION,
 )
@@ -282,6 +283,13 @@ async def test_name_template(hass: HomeAssistant, entry: MockConfigEntry) -> Non
     }
     assert hass.states.get("switch.parking_xx000x").name == "Parking Visitor A"
     result = await hass.config_entries.options.async_init(entry.entry_id)
+    # The empty field suggests the default, which names guests as an empty one does.
+    field = next(k for k in result["data_schema"].schema if str(k) == "name_template")
+    assert field.description["suggested_value"] == DEFAULT_NAME_TEMPLATE
+    from custom_components.parkstart.entity import guest_name
+
+    plate = entry.runtime_data.find_plate("XX000X")
+    assert guest_name(hass, DEFAULT_NAME_TEMPLATE, plate, entry.title) == "Parking Visitor A"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**values, "name_template": "{{ '' }}"}
     )

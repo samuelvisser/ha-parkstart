@@ -59,6 +59,7 @@ from .const import (
     DEFAULT_LOOKAHEAD_DAYS,
     DEFAULT_MAX_AUTOMATIC_HOURS,
     DEFAULT_MAX_MANUAL_HOURS,
+    DEFAULT_NAME_TEMPLATE,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DEFAULT_SIGN_IN_PAUSE_MINUTES,
     DEFAULT_START_DELAY_SECONDS,
@@ -363,7 +364,9 @@ class ParkStartOptionsFlow(OptionsFlow):
                 ),
                 vol.Optional(
                     CONF_NAME_TEMPLATE,
-                    description={"suggested_value": options.get(CONF_NAME_TEMPLATE)},
+                    description={
+                        "suggested_value": options.get(CONF_NAME_TEMPLATE, DEFAULT_NAME_TEMPLATE)
+                    },
                 ): TemplateSelector(),
                 vol.Required(
                     CONF_SIGN_IN_PAUSE,

@@ -27,6 +27,8 @@ CONF_HOMEKIT_BRIDGE: Final = "homekit_bridge"
 # Optional: a template for the full name of each guest's switch (and so its
 # name in HomeKit, Google Home and voice assistants). See GUEST_NAME_VARIABLES.
 CONF_NAME_TEMPLATE: Final = "name_template"
+# Shown in the empty field as a starting point; an empty template names guests the same way.
+DEFAULT_NAME_TEMPLATE: Final = "{{ account }} {{ name }}"
 CONF_DEFAULT_END: Final = "default_end"
 CONF_DEFAULT_DURATION: Final = "default_duration"
 CONF_CALENDARS: Final = "calendars"

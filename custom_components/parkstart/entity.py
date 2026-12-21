@@ -26,8 +26,9 @@ _LOGGER = logging.getLogger(__name__)
 def guest_name(hass: HomeAssistant, template: str | None, plate: Plate, account: str) -> str | None:
     """A guest switch's name from the user's name template, or None without one.
 
-    Variables: name (the guest's label, or the plate when it has none), label,
-    plate and account (the account's name, as on its device).
+    Variables: name (the label, or the plate when it has none), label (the name
+    saved with the plate in ParkStart, may be empty), plate and account (the
+    config entry's title).
     """
     if not template or not template.strip():
         return None
