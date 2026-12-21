@@ -7,6 +7,7 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import slugify
 
 from .api import Plate
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
@@ -89,9 +90,14 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
         # Each guest has a device of its own, named after the guest; the switch is
         # its main feature, so it goes by the device's name.
         self._attr_name = None
-        self._attr_device_info = guest_device_info(
-            coordinator.hass, coordinator.config_entry, key, self._plate
-        )
+        plate = self._plate
+        entry = coordinator.config_entry
+        self._attr_device_info = guest_device_info(coordinator.hass, entry, key, plate)
+        # A new switch's entity id is the account's and the plate, never the guest's
+        # name: names change, a plate doesn't, and a guest saved again under a new
+        # plate gets a new entity id. Entities already registered keep theirs.
+        if plate:
+            self.entity_id = f"switch.{slugify(f'{entry.title} {plate.plate}')}"
 
     @property
     def _plate(self) -> Plate | None:

@@ -25,7 +25,7 @@ async def test_overview_and_actions(
     account = overview["accounts"][0]
     assert account["permits"][0]["balance"] == 12.5
     assert [g["name"] for g in account["guests"]] == ["Visitor A", "YY111Y"]
-    assert account["guests"][0]["entity_id"] == "switch.parking_visitor_a"
+    assert account["guests"][0]["entity_id"] == "switch.parking_xx000x"
 
     await client.send_json_auto_id(
         {
@@ -141,7 +141,7 @@ async def test_residents_and_homekit_button(
         pass
     assert msg["success"], msg
     included = bridge.options["filter"]["include_entities"]
-    assert included == ["sensor.outside", "switch.parking_visitor_a"]
+    assert included == ["sensor.outside", "switch.parking_xx000x"]
     assert bridge.options["filter"]["include_domains"] == ["light"]
 
     await client.send_json_auto_id(

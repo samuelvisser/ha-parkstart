@@ -55,7 +55,7 @@ async def test_config_flow(hass: HomeAssistant, portal: TestServer) -> None:
 async def test_guest_switches(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:
-    state = hass.states.get("switch.parking_visitor_a")
+    state = hass.states.get("switch.parking_xx000x")
     assert state is not None
     assert state.state == "off"
     assert state.attributes["license_plate"] == "XX000X"
@@ -63,10 +63,10 @@ async def test_guest_switches(
     assert hass.states.get("sensor.parking_balance").state == "12.5"
 
     await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+        "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
     )
     # The switch waits out the undo time before it really starts parking.
-    state = hass.states.get("switch.parking_visitor_a")
+    state = hass.states.get("switch.parking_xx000x")
     assert state.state == "on"
     assert state.attributes["start_pending_until"] is not None
     assert portal_state.starts == []
@@ -83,12 +83,12 @@ async def test_switch_turned_off_within_undo_time_starts_nothing(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:
     await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+        "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
     )
     await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+        "switch", "turn_off", {"entity_id": "switch.parking_xx000x"}, blocking=True
     )
-    assert hass.states.get("switch.parking_visitor_a").state == "off"
+    assert hass.states.get("switch.parking_xx000x").state == "off"
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=60))
     await hass.async_block_till_done()
     assert portal_state.starts == []
@@ -101,7 +101,7 @@ async def test_undo_time_zero_starts_at_once(
     hass.config_entries.async_update_entry(entry, options={**entry.options, "start_delay": 0})
     await hass.async_block_till_done()
     await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+        "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
     )
     assert len(portal_state.starts) == 1
 
@@ -124,14 +124,14 @@ async def test_turn_off_stops_running_session(
     ]
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get("switch.parking_visitor_a").state == "on"
+    assert hass.states.get("switch.parking_xx000x").state == "on"
     assert hass.states.get("sensor.parking_parked_cars").state == "1"
 
     await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+        "switch", "turn_off", {"entity_id": "switch.parking_xx000x"}, blocking=True
     )
     assert portal_state.stops == [42]
-    assert hass.states.get("switch.parking_visitor_a").state == "off"
+    assert hass.states.get("switch.parking_xx000x").state == "off"
 
 
 async def test_add_and_remove_guest(
@@ -141,12 +141,20 @@ async def test_add_and_remove_guest(
         DOMAIN, "add_guest", {"license_plate": "ab-123-c", "name": "Cleaner"}, blocking=True
     )
     await hass.async_block_till_done()
-    assert hass.states.get("switch.parking_cleaner") is not None
+    assert hass.states.get("switch.parking_ab123c") is not None
     await hass.services.async_call(
-        DOMAIN, "remove_guest", {"entity_id": "switch.parking_cleaner"}, blocking=True
+        DOMAIN, "remove_guest", {"entity_id": "switch.parking_ab123c"}, blocking=True
     )
     await hass.async_block_till_done()
-    assert hass.states.get("switch.parking_cleaner") is None
+    assert hass.states.get("switch.parking_ab123c") is None
+
+    # Saved again under a new plate with the same name: the entity id follows the plate.
+    await hass.services.async_call(
+        DOMAIN, "add_guest", {"license_plate": "cd-456-e", "name": "Cleaner"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.parking_cd456e") is not None
+    assert hass.states.get("switch.parking_ab123c") is None
 
 
 def _portal_session(
@@ -188,7 +196,7 @@ async def test_limit_stops_parking(
     session_id = _portal_session(portal_state, timedelta(hours=3), timedelta(hours=2))
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    state = hass.states.get("switch.parking_visitor_a")
+    state = hass.states.get("switch.parking_xx000x")
     assert state.attributes["started_by"] == "manual"
     assert state.attributes["guest_parking"] is True
     assert state.attributes["limit_end"] is not None
@@ -271,7 +279,7 @@ async def test_name_template(hass: HomeAssistant, entry: MockConfigEntry) -> Non
         "start_delay": 15,
         "sign_in_pause": 15,
     }
-    assert hass.states.get("switch.parking_visitor_a").name == "Parking Visitor A"
+    assert hass.states.get("switch.parking_xx000x").name == "Parking Visitor A"
     result = await hass.config_entries.options.async_init(entry.entry_id)
     result = await hass.config_entries.options.async_configure(
         result["flow_id"], {**values, "name_template": "{{ '' }}"}
@@ -288,7 +296,7 @@ async def test_name_template(hass: HomeAssistant, entry: MockConfigEntry) -> Non
     await hass.async_block_till_done()
     assert entry.options["name_template"] == "{{ name }} parks ({{ plate }})"
     # The guest's device (and so its switch) is named by the template; the entity id stays.
-    state = hass.states.get("switch.parking_visitor_a")
+    state = hass.states.get("switch.parking_xx000x")
     assert state.name == "Visitor A parks (XX000X)"
 
 
@@ -299,14 +307,14 @@ async def test_guest_devices(
     from homeassistant.helpers import device_registry as dr
     from homeassistant.helpers import entity_registry as er
 
-    ent = er.async_get(hass).async_get("switch.parking_visitor_a")
+    ent = er.async_get(hass).async_get("switch.parking_xx000x")
     devices = dr.async_get(hass)
     device = devices.async_get(ent.device_id)
     account = devices.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
     assert device.name == "Parking Visitor A"
     assert device.model == "XX000X"
     assert device.via_device_id == account.id
-    assert hass.states.get("switch.parking_visitor_a").name == "Parking Visitor A"
+    assert hass.states.get("switch.parking_xx000x").name == "Parking Visitor A"
 
     # A guest that is gone from ParkStart loses its device too.
     portal_state.plates[:] = [p for p in portal_state.plates if p["lp"] != "XX000X"]
@@ -355,4 +363,4 @@ async def test_resident_permit_by_name(
     _portal_session(portal_state, timedelta(hours=3), timedelta(hours=2))
     await _reload_with(hass, entry, max_manual_hours=2)
     assert portal_state.stops == []
-    assert hass.states.get("switch.parking_visitor_a").attributes["guest_parking"] is False
+    assert hass.states.get("switch.parking_xx000x").attributes["guest_parking"] is False
