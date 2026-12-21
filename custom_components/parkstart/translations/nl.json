@@ -51,7 +51,8 @@
           "scan_interval": "Bijwerkinterval",
           "sign_in_pause": "Pauze na inloggen elders",
           "start_delay": "Bedenktijd voor gastschakelaars",
-          "homekit_bridge": "HomeKit-bridge voor gasten"
+          "homekit_bridge": "HomeKit-bridge voor gasten",
+          "homekit_name": "HomeKit-naam voor gasten"
         },
         "data_description": {
           "default_end": "Tot het einde van de dag, of de duur hieronder.",
@@ -61,13 +62,17 @@
           "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema.",
           "sign_in_pause": "ParkStart staat één login tegelijk toe: inloggen hier logt je uit op de website of app, en andersom. Nadat iemand elders inlogt, wachten updates zo lang voordat ze opnieuw inloggen. Parkeren starten en stoppen wacht nooit.",
           "start_delay": "Een gastschakelaar wacht zo lang voordat het (betaalde) parkeren echt start. Zet je hem binnen deze tijd weer uit, dan wordt er niets gestart. 0 start meteen. Schema's, aankomst en acties wachten nooit.",
-          "homekit_bridge": "Toont op de ParkStart-pagina bij elke gast een HomeKit-knop, die de schakelaar van de gast (en de volgend-bezoek-schakelaar van hun schema's) op deze bridge zet. Laat leeg om dit uit te zetten."
+          "homekit_bridge": "Toont op de ParkStart-pagina bij elke gast een HomeKit-knop, die de schakelaar van de gast (en de volgend-bezoek-schakelaar van hun schema's) op deze bridge zet. Laat leeg om dit uit te zetten.",
+          "homekit_name": "Hoe de schakelaar van een gast in HomeKit heet, als template met de variabelen name (de naam van de gast, of het kenteken als die er geen heeft), label en plate. Bijvoorbeeld: Parkeren {{ name }}. Laat leeg om de eigen naam van de schakelaar te gebruiken. De Woning-app kan de oude naam houden van een schakelaar die er al staat: haal die uit HomeKit en voeg hem opnieuw toe."
         }
       },
       "products": {
         "title": "Parkeerproducten",
         "description": "Geef per parkeerproduct aan wat het is. Bezoekersvergunningen krijgen meldingen, herinneringen en tijdslimieten. Bewonersvergunningen, zoals die waarmee je eigen auto geparkeerd staat, nooit."
       }
+    },
+    "error": {
+      "invalid_template": "Dit template maakt geen naam: controleer het, bijvoorbeeld Parkeren {{ name }}."
     }
   },
   "selector": {

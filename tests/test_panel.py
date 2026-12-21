@@ -142,6 +142,8 @@ async def test_residents_and_homekit_button(
     included = bridge.options["filter"]["include_entities"]
     assert included == ["sensor.outside", "switch.parking_visitor_a"]
     assert bridge.options["filter"]["include_domains"] == ["light"]
+    # No name template: the switch keeps its own name.
+    assert "switch.parking_visitor_a" not in (bridge.options.get("entity_config") or {})
 
     await client.send_json_auto_id(
         {
@@ -180,3 +182,60 @@ async def test_homekit_on_a_bridge_in_exclude_mode(hass: HomeAssistant) -> None:
     homekit.async_set_shown(hass, bridge, ["sensor.x"], True)
     assert homekit.shows(bridge, "sensor.x")
     assert homekit.shows(bridge, "switch.other")
+
+
+async def test_homekit_name_template(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    """Guests put on the bridge get the templated name; a new template renames them."""
+    bridge = MockConfigEntry(
+        domain="homekit",
+        title="Test Bridge",
+        options={
+            "mode": "bridge",
+            "filter": {"include_entities": ["sensor.outside"]},
+            "entity_config": {"sensor.outside": {"name": "Outside"}},
+        },
+    )
+    bridge.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            "homekit_bridge": bridge.entry_id,
+            "homekit_name": "Parking {{ name }} ({{ plate }})",
+        },
+    )
+    assert await async_setup_component(hass, "websocket_api", {})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+
+    async def set_shown(enabled: bool) -> None:
+        await client.send_json_auto_id(
+            {
+                "type": "parkstart/guest/homekit",
+                "entry_id": entry.entry_id,
+                "plate": "XX000X",
+                "enabled": enabled,
+            }
+        )
+        msg = await client.receive_json()
+        assert msg["success"], msg
+
+    await set_shown(True)
+    config = bridge.options["entity_config"]
+    assert config["switch.parking_visitor_a"] == {"name": "Parking Visitor A (XX000X)"}
+    assert config["sensor.outside"] == {"name": "Outside"}
+
+    # A new template renames guests already on the bridge.
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "homekit_name": "{{ name }} parks"}
+    )
+    await hass.async_block_till_done()
+    config = bridge.options["entity_config"]
+    assert config["switch.parking_visitor_a"] == {"name": "Visitor A parks"}
+
+    # Taken off the bridge, the name goes too.
+    await set_shown(False)
+    assert bridge.options["entity_config"] == {"sensor.outside": {"name": "Outside"}}

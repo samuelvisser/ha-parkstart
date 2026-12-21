@@ -260,6 +260,37 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
     assert entry.options["permit_types"] == {"10001": "resident"}
 
 
+async def test_options_flow_homekit_name(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    bridge = MockConfigEntry(domain="homekit", title="Test Bridge", options={"mode": "bridge"})
+    bridge.add_to_hass(hass)
+    values = {
+        "default_end": "end_of_day",
+        "default_duration": 4,
+        "max_manual_hours": 168,
+        "max_automatic_hours": 24,
+        "lookahead_days": 60,
+        "scan_interval": 5,
+        "start_delay": 15,
+        "sign_in_pause": 15,
+        "homekit_bridge": bridge.entry_id,
+    }
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**values, "homekit_name": "{{ '' }}"}
+    )
+    assert result["errors"] == {"homekit_name": "invalid_template"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {**values, "homekit_name": "Parking {{ name }}"}
+    )
+    product = next(iter(result["data_schema"].schema))
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {str(product): "guest"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options["homekit_name"] == "Parking {{ name }}"
+
+
 async def test_diagnostics_hide_personal_fields(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:

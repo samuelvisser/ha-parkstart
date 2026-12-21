@@ -22,6 +22,7 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TemplateSelector,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -41,6 +42,7 @@ from .const import (
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
     CONF_HOMEKIT_BRIDGE,
+    CONF_HOMEKIT_NAME,
     CONF_LOOKAHEAD_DAYS,
     CONF_MAX_AUTOMATIC_HOURS,
     CONF_MAX_MANUAL_HOURS,
@@ -277,15 +279,21 @@ class ParkStartOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         bridges = homekit.bridges(self.hass)
+        errors: dict[str, str] = {}
         if user_input is not None:
+            name_template = (user_input.get(CONF_HOMEKIT_NAME) or "").strip()
+            if name_template and not self._template_works(name_template):
+                errors[CONF_HOMEKIT_NAME] = "invalid_template"
+        if user_input is not None and not errors:
             self._options = {**self.config_entry.options, **user_input}
-            if not user_input.get(CONF_HOMEKIT_BRIDGE):
-                # Cleared (or no bridge to choose): the HomeKit buttons are off.
-                self._options.pop(CONF_HOMEKIT_BRIDGE, None)
+            for key in (CONF_HOMEKIT_BRIDGE, CONF_HOMEKIT_NAME):
+                if not (user_input.get(key) or "").strip():
+                    # Cleared (or no bridge to choose): back to off.
+                    self._options.pop(key, None)
             if self._permits():
                 return await self.async_step_products()
             return self.async_create_entry(data=self._options)
-        options = self.config_entry.options
+        options = {**self.config_entry.options, **(user_input or {})}
         schema = vol.Schema(
             {
                 vol.Required(
@@ -380,10 +388,22 @@ class ParkStartOptionsFlow(OptionsFlow):
                             ],
                             mode=SelectSelectorMode.DROPDOWN,
                         )
-                    )
+                    ),
+                    vol.Optional(
+                        CONF_HOMEKIT_NAME,
+                        description={"suggested_value": options.get(CONF_HOMEKIT_NAME)},
+                    ): TemplateSelector(),
                 }
             )
-        return self.async_show_form(step_id="init", data_schema=schema)
+        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+
+    def _template_works(self, template: str) -> bool:
+        """Whether the HomeKit name template makes a name for an example guest."""
+        return bool(
+            homekit.render_name(
+                self.hass, template, name="Visitor", label="Visitor", plate="XX000X"
+            )
+        )
 
     async def async_step_products(
         self, user_input: dict[str, Any] | None = None

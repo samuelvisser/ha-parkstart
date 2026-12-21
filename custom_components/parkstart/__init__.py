@@ -22,7 +22,11 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
-from .panel import async_register_panel, async_remove_panel_if_unused
+from .panel import (
+    async_register_panel,
+    async_remove_panel_if_unused,
+    async_sync_homekit_names,
+)
 from .schedule import ScheduleManager
 from .services import async_setup_services
 
@@ -74,6 +78,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
         await schedule.async_refresh()
 
     entry.async_on_unload(async_at_started(hass, start_schedule))
+
+    # Guests on a HomeKit bridge follow the name template (and label changes).
+    async_sync_homekit_names(hass, coordinator)
+    entry.async_on_unload(
+        coordinator.async_add_listener(lambda: async_sync_homekit_names(hass, coordinator))
+    )
 
     integration = await async_get_integration(hass, DOMAIN)
     await async_register_panel(hass, str(integration.version))
