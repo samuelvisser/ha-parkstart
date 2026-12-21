@@ -762,6 +762,10 @@ const STYLE = `
   .settings label, .grid label { display: grid; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px;
     align-items: end; }
+  /* Form fields fill their grid cell and never push past it: a select is otherwise as
+     wide as its longest option (a long guest name). */
+  .grid > label { min-width: 0; }
+  .grid input, .grid select { width: 100%; min-width: 0; box-sizing: border-box; }
   .error { background: var(--error-color, #c62828); color: white; padding: 8px 12px; border-radius: 6px; }
   .switch input { width: 20px; height: 20px; }
   @media (max-width: 600px) { .settings { margin-left: 0; } }
