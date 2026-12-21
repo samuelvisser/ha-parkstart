@@ -20,7 +20,12 @@ CONF_CALENDARS: Final = "calendars"
 CONF_LOOKAHEAD_DAYS: Final = "lookahead_days"
 CONF_MAX_MANUAL_HOURS: Final = "max_manual_hours"
 CONF_MAX_AUTOMATIC_HOURS: Final = "max_automatic_hours"
-CONF_GUEST_PERMITS: Final = "guest_permits"
+CONF_PERMIT_TYPES: Final = "permit_types"
+# What a parking product is for. Guest permits get notifications, reminders and
+# time limits; resident permits (a resident's own car) never do.
+PERMIT_TYPE_GUEST: Final = "guest"
+PERMIT_TYPE_RESIDENT: Final = "resident"
+PERMIT_TYPES: Final = [PERMIT_TYPE_GUEST, PERMIT_TYPE_RESIDENT]
 
 DEFAULT_END_END_OF_DAY: Final = "end_of_day"
 DEFAULT_END_DURATION: Final = "duration"

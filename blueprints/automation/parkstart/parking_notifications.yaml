@@ -40,6 +40,16 @@ blueprint:
               value: manual
             - label: Automatically (schedule or arrival)
               value: automatic
+    language:
+      name: Language / Taal
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Nederlands
+              value: nl
     include_subscriptions:
       name: Include subscriptions
       description: Also notify about sessions that are not guest parking.
@@ -62,9 +72,11 @@ triggers:
 
 variables:
   services: !input notify_services
+  language: !input language
   events: !input events
   started_by: !input started_by
   include_subscriptions: !input include_subscriptions
+  nl: "{{ language == 'nl' }}"
   data: "{{ trigger.event.data }}"
   name: "{{ data.name | default(data.license_plate, true) | default('?', true) }}"
   plate: "{{ data.license_plate | default('') }}"
@@ -72,8 +84,9 @@ variables:
     {% set e = as_datetime(data.end) if data.end is defined and data.end else none %}
     {{ as_local(e).strftime('%H:%M' if as_local(e).date() == now().date() else '%d-%m %H:%M') if e else '' }}
   message: >-
-    {% if trigger.id == 'started' %}Parking started for {{ name }} ({{ plate }}) until {{ end }}.
-    {% elif trigger.id == 'ended' %}Parking for {{ name }} ({{ plate }}) has ended.
+    {% if trigger.id == 'started' %}{{ 'Parkeren gestart voor' if nl else 'Parking started for' }} {{ name }} ({{ plate }}) {{ 'tot' if nl else 'until' }} {{ end }}.
+    {% elif trigger.id == 'ended' %}{{ 'Parkeren voor' if nl else 'Parking for' }} {{ name }} ({{ plate }}) {{ 'is gestopt' if nl else 'has ended' }}.
+    {% elif nl %}Parkeren voor {{ name }} kon niet starten: {{ data.reason | default('onbekend') }}. Start het in de ParkStart-app.
     {% else %}Parking for {{ name }} could not start: {{ data.reason | default('unknown') }}. Start it in the ParkStart app.{% endif %}
 
 conditions:
@@ -92,7 +105,7 @@ actions:
         - action: "{{ repeat.item }}"
           continue_on_error: true
           data:
-            title: Parking
+            title: "{{ 'Parkeren' if nl else 'Parking' }}"
             message: "{{ message }}"
             data:
               group: parkstart

@@ -18,7 +18,6 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
-    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -39,10 +38,10 @@ from .const import (
     CONF_CALENDARS,
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
-    CONF_GUEST_PERMITS,
     CONF_LOOKAHEAD_DAYS,
     CONF_MAX_AUTOMATIC_HOURS,
     CONF_MAX_MANUAL_HOURS,
+    CONF_PERMIT_TYPES,
     CONF_PORTAL,
     CONF_PORTAL_URL,
     CONF_SCAN_INTERVAL,
@@ -54,19 +53,49 @@ from .const import (
     DEFAULT_MAX_MANUAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
+    PERMIT_TYPE_GUEST,
+    PERMIT_TYPES,
     PORTAL_URL_TEMPLATE,
 )
-from .coordinator import SUBSCRIPTION_SPAN
+from .coordinator import SUBSCRIPTION_SPAN, guess_permit_type
 
 DEFAULT_TITLE = "Parking"
 
 
-def permit_options(permits: list[Permit]) -> list[SelectOptionDict]:
-    """Parking products as choices, such as "Bezoeker bewoner (Sector 1) · 1234"."""
-    return [
-        SelectOptionDict(value=str(p.permit_id), label=f"{p.title} · {p.permit_id}")
+def product_label(permit: Permit) -> str:
+    """How a parking product is named in the forms, such as
+    "Bezoeker bewoner (Sector 1) · 1234"."""
+    return f"{permit.title} · {permit.permit_id}"
+
+
+def products_schema(
+    permits: list[Permit], types: dict[str, str]
+) -> tuple[vol.Schema, dict[str, str]]:
+    """One guest/resident choice per parking product. Product names differ per
+    municipality, so the field is named after the product itself. Returns the
+    schema and which field belongs to which permit id."""
+    fields: dict[Any, Any] = {}
+    keys: dict[str, str] = {}
+    for permit in permits:
+        label = product_label(permit)
+        keys[label] = str(permit.permit_id)
+        fields[vol.Required(label, default=types.get(str(permit.permit_id), PERMIT_TYPE_GUEST))] = (
+            SelectSelector(
+                SelectSelectorConfig(
+                    options=PERMIT_TYPES,
+                    translation_key="permit_type",
+                    mode=SelectSelectorMode.LIST,
+                )
+            )
+        )
+    return vol.Schema(fields), keys
+
+
+def guessed_types(permits: list[Permit], long_running: set[int]) -> dict[str, str]:
+    return {
+        str(p.permit_id): guess_permit_type(p, p.permit_id in long_running) or PERMIT_TYPE_GUEST
         for p in permits
-    ]
+    }
 
 
 def _hours(*, max_hours: float, minimum: float = 1) -> NumberSelector:
@@ -181,29 +210,17 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_products(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask which parking products are for guests: product names differ per
-        municipality, so the user says which is which."""
+        """Ask what each parking product is: a guest permit or a resident permit."""
+        schema, keys = products_schema(self._permits, guessed_types(self._permits, self._own))
         if user_input is not None:
             return self.async_create_entry(
                 title=DEFAULT_TITLE,
                 data=self._data,
-                options={CONF_GUEST_PERMITS: list(user_input.get(CONF_GUEST_PERMITS, []))},
+                options={
+                    CONF_PERMIT_TYPES: {keys[k]: v for k, v in user_input.items() if k in keys}
+                },
             )
-        guesses = [str(p.permit_id) for p in self._permits if p.permit_id not in self._own]
-        return self.async_show_form(
-            step_id="products",
-            data_schema=vol.Schema(
-                {
-                    vol.Optional(CONF_GUEST_PERMITS, default=guesses): SelectSelector(
-                        SelectSelectorConfig(
-                            options=permit_options(self._permits),
-                            multiple=True,
-                            mode=SelectSelectorMode.LIST,
-                        )
-                    )
-                }
-            ),
-        )
+        return self.async_show_form(step_id="products", data_schema=schema)
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()
@@ -243,13 +260,21 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
 class ParkStartOptionsFlow(OptionsFlow):
     """Change how parking starts and which calendars hold the schedules."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        options = self.config_entry.options
+    def __init__(self) -> None:
+        self._options: dict[str, Any] = {}
+
+    def _permits(self) -> list[Permit]:
         coordinator = getattr(self.config_entry, "runtime_data", None)
         data = getattr(coordinator, "data", None)
-        permits = permit_options(list(data.permits.values()) if data else [])
+        return list(data.permits.values()) if data else []
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            self._options = {**self.config_entry.options, **user_input}
+            if self._permits():
+                return await self.async_step_products()
+            return self.async_create_entry(data=self._options)
+        options = self.config_entry.options
         schema = vol.Schema(
             {
                 vol.Required(
@@ -281,9 +306,6 @@ class ParkStartOptionsFlow(OptionsFlow):
                     default=options.get(CONF_MAX_AUTOMATIC_HOURS, DEFAULT_MAX_AUTOMATIC_HOURS),
                 ): _hours(max_hours=24 * 31),
                 vol.Optional(
-                    CONF_GUEST_PERMITS, default=options.get(CONF_GUEST_PERMITS, [])
-                ): SelectSelector(SelectSelectorConfig(options=permits, multiple=True)),
-                vol.Optional(
                     CONF_CALENDARS, default=options.get(CONF_CALENDARS, [])
                 ): EntitySelector(EntitySelectorConfig(domain="calendar", multiple=True)),
                 vol.Required(
@@ -309,3 +331,18 @@ class ParkStartOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)
+
+    async def async_step_products(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """What each parking product is: a guest permit or a resident permit."""
+        permits = self._permits()
+        current = {
+            **guessed_types(permits, set()),
+            **(self.config_entry.options.get(CONF_PERMIT_TYPES) or {}),
+        }
+        schema, keys = products_schema(permits, current)
+        if user_input is not None:
+            types = {keys[k]: v for k, v in user_input.items() if k in keys}
+            return self.async_create_entry(data={**self._options, CONF_PERMIT_TYPES: types})
+        return self.async_show_form(step_id="products", data_schema=schema)

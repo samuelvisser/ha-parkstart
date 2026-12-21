@@ -42,7 +42,7 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
 3. **Settings › Devices & services › Add integration › ParkStart.**
 4. Enter your municipality (for example `Gouda`) or your portal's address, and the email address and
    password of your ParkStart account.
-5. Tick the parking products that are for guests.
+5. Say for each parking product whether it is a guest permit or a resident permit.
 
 ### Manual
 
@@ -90,10 +90,11 @@ parking** (default 24 hours) set how long a session may last. Manual means start
 switch, the ParkStart page, an action, the app or the website. Automatic means a schedule or an
 arriving phone. A session past its limit is stopped and `parkstart_limit_reached` fires.
 
-When you sign in, you tick which **parking products** are for guests; product names differ per
-municipality, so the integration asks rather than guesses (it pre-ticks the ones without a session
-planned for months). Only guest products get notifications, reminders and time limits, so your own
-resident permit is left alone. Change it later under **Guest parking products** in the options.
+When you sign in, you say for each **parking product** whether it is a **guest permit** or a
+**resident permit**. Product names differ per municipality, so the integration pre-selects from
+common names (such as *Bezoeker* or *Bewoner*) and lets you correct it. Only guest permits get
+notifications, reminders and time limits; a resident permit that keeps your own car parked is left
+alone. Change it later in the integration's options.
 
 Each guest switch shows how its session was started (`started_by`: `manual` or `automatic`), whether
 it is guest parking (`guest_parking`) and when its limit stops it (`limit_end`). Events carry the same
@@ -110,7 +111,8 @@ Messages are up to you, through automations. Three blueprints come with the inte
 | [Long parking reminder](blueprints/automation/parkstart/long_parking_reminder.yaml) | Remind you when a guest has been parked for a while (10 hours by default), then every few hours (5), with optional quiet hours. |
 
 Import one under **Settings › Automations & scenes › Blueprints › Import blueprint** with its link
-on GitHub, then create an automation from it.
+on GitHub, then create an automation from it. Each blueprint has a language choice (English or
+Nederlands) for its messages.
 
 ### Actions
 

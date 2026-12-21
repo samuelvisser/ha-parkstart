@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -29,9 +30,9 @@ from .api import (
 from .const import (
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
-    CONF_GUEST_PERMITS,
     CONF_MAX_AUTOMATIC_HOURS,
     CONF_MAX_MANUAL_HOURS,
+    CONF_PERMIT_TYPES,
     CONF_SCAN_INTERVAL,
     DEFAULT_DURATION_HOURS,
     DEFAULT_END_DURATION,
@@ -45,6 +46,8 @@ from .const import (
     EVENT_SESSION_STARTED,
     KIND_AUTOMATIC,
     KIND_MANUAL,
+    PERMIT_TYPE_GUEST,
+    PERMIT_TYPE_RESIDENT,
 )
 
 if TYPE_CHECKING:
@@ -55,6 +58,24 @@ _LOGGER = logging.getLogger(__name__)
 
 # A session planned for longer than this is a subscription, not a guest.
 SUBSCRIPTION_SPAN = timedelta(days=31)
+
+# Common product names. Visitor names win: "Bezoeker bewoner" is a guest permit.
+_GUEST_PRODUCT = re.compile(r"bezoek|visit|gast|guest|dagkaart|day ?pass", re.IGNORECASE)
+_RESIDENT_PRODUCT = re.compile(
+    r"bewoner|resident|abonnement|subscription|bedrijf|business|werknemer|employee",
+    re.IGNORECASE,
+)
+
+
+def guess_permit_type(permit: Permit, long_running: bool = False) -> str | None:
+    """Guess a parking product's type from common product names; without a
+    known name, a session planned for months means a resident permit."""
+    if _GUEST_PRODUCT.search(permit.product):
+        return PERMIT_TYPE_GUEST
+    if _RESIDENT_PRODUCT.search(permit.product):
+        return PERMIT_TYPE_RESIDENT
+    return PERMIT_TYPE_RESIDENT if long_running else None
+
 
 type ParkStartConfigEntry = ConfigEntry[ParkStartCoordinator]
 
@@ -124,15 +145,21 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
 
     # -- guest parking ---------------------------------------------------------
 
-    def is_guest_session(self, session: ParkingSession) -> bool:
-        """Whether a session is guest parking, not a subscription such as a
-        resident's own car that is parked all the time.
+    def permit_type(self, permit_id: int) -> str | None:
+        """A product's type as set in the options, else guessed from its name."""
+        chosen = self.config_entry.options.get(CONF_PERMIT_TYPES) or {}
+        if (kind := chosen.get(str(permit_id))) is not None:
+            return kind
+        permit = self.data.permits.get(permit_id) if self.data else None
+        return guess_permit_type(permit) if permit else None
 
-        When the options name the guest permits, only those count. Otherwise
-        every session counts, except ones planned for longer than a month."""
-        chosen = self.config_entry.options.get(CONF_GUEST_PERMITS)
-        if chosen:
-            return str(session.permit_id) in {str(p) for p in chosen}
+    def is_guest_session(self, session: ParkingSession) -> bool:
+        """Whether a session is guest parking, not a resident permit's car that
+        is parked all the time. Without a known type, a session planned for
+        longer than a month counts as a resident's."""
+        kind = self.permit_type(session.permit_id)
+        if kind is not None:
+            return kind == PERMIT_TYPE_GUEST
         return session.end - session.start <= SUBSCRIPTION_SPAN
 
     def guest_sessions(self, data: ParkStartData | None = None) -> list[ParkingSession]:
