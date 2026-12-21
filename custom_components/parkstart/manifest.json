@@ -1,0 +1,14 @@
+{
+  "domain": "parkstart",
+  "name": "ParkStart",
+  "codeowners": ["@samuelvisser"],
+  "config_flow": true,
+  "dependencies": ["calendar", "http", "persistent_notification"],
+  "documentation": "https://github.com/samuelvisser/ha-parkstart",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/samuelvisser/ha-parkstart/issues",
+  "loggers": ["custom_components.parkstart"],
+  "requirements": [],
+  "version": "0.1.0"
+}

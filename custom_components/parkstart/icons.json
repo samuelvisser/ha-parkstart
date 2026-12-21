@@ -1,0 +1,43 @@
+{
+  "entity": {
+    "sensor": {
+      "active_sessions": {
+        "default": "mdi:car-clock"
+      },
+      "balance": {
+        "default": "mdi:wallet"
+      },
+      "balance_permit": {
+        "default": "mdi:wallet"
+      },
+      "month_cost": {
+        "default": "mdi:cash-clock"
+      }
+    },
+    "switch": {
+      "next_visit": {
+        "default": "mdi:calendar-check",
+        "state": {
+          "off": "mdi:calendar-remove"
+        }
+      }
+    }
+  },
+  "services": {
+    "start_parking": {
+      "service": "mdi:car-clock"
+    },
+    "stop_parking": {
+      "service": "mdi:car-off"
+    },
+    "add_guest": {
+      "service": "mdi:account-plus"
+    },
+    "remove_guest": {
+      "service": "mdi:account-minus"
+    },
+    "set_guest": {
+      "service": "mdi:cellphone-marker"
+    }
+  }
+}

@@ -1,0 +1,348 @@
+"""Data coordinator for a ParkStart account."""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.event import async_track_point_in_utc_time
+from homeassistant.helpers.storage import Store
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import (
+    Balance,
+    ParkingSession,
+    ParkStartAuthError,
+    ParkStartClient,
+    ParkStartConnectionError,
+    ParkStartError,
+    Permit,
+    Plate,
+    normalize_plate,
+)
+from .const import (
+    CONF_DEFAULT_DURATION,
+    CONF_DEFAULT_END,
+    CONF_MAX_DURATION,
+    CONF_SCAN_INTERVAL,
+    DEFAULT_DURATION_HOURS,
+    DEFAULT_END_DURATION,
+    DEFAULT_END_END_OF_DAY,
+    DEFAULT_MAX_DURATION_HOURS,
+    DEFAULT_SCAN_INTERVAL_MINUTES,
+    DOMAIN,
+    EVENT_SESSION_ENDED,
+    EVENT_SESSION_STARTED,
+)
+
+if TYPE_CHECKING:
+    from .arrival import GuestManager
+    from .schedule import ScheduleManager
+
+_LOGGER = logging.getLogger(__name__)
+
+type ParkStartConfigEntry = ConfigEntry[ParkStartCoordinator]
+
+SOURCE_HOME_ASSISTANT = "home_assistant"
+SOURCE_EXTERNAL = "external"
+
+
+@dataclass(slots=True)
+class ParkStartData:
+    """Everything read from the portal in one update."""
+
+    permits: dict[int, Permit] = field(default_factory=dict)
+    plates: dict[int, list[Plate]] = field(default_factory=dict)
+    sessions: list[ParkingSession] = field(default_factory=list)
+    balances: dict[int, Balance] = field(default_factory=dict)
+
+    def all_plates(self) -> list[Plate]:
+        return [plate for plates in self.plates.values() for plate in plates]
+
+
+class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
+    """Polls one ParkStart account and carries out its actions."""
+
+    config_entry: ParkStartConfigEntry
+    schedule: ScheduleManager | None = None
+    guests: GuestManager | None = None
+
+    def __init__(
+        self, hass: HomeAssistant, entry: ParkStartConfigEntry, client: ParkStartClient
+    ) -> None:
+        minutes = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL_MINUTES)
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=DOMAIN,
+            update_interval=timedelta(minutes=minutes),
+        )
+        self.client = client
+        self._end_timer: CALLBACK_TYPE | None = None
+        self._pending_source: dict[str, str] = {}
+        self._cost_store: Store[dict[str, float | str]] = Store(
+            hass, 1, f"{DOMAIN}.{entry.entry_id}.costs"
+        )
+        self.cost_month: str = dt_util.now().strftime("%Y-%m")
+        self.cost_total: float = 0.0
+
+    async def async_load_costs(self) -> None:
+        """Load the running total of this month's parking costs."""
+        stored = await self._cost_store.async_load() or {}
+        if stored.get("month") == self.cost_month:
+            self.cost_total = float(stored.get("total", 0.0))
+
+    def _add_cost(self, session: ParkingSession) -> None:
+        """Count an ended session's last known cost towards its month."""
+        month = dt_util.as_local(session.end).strftime("%Y-%m")
+        current = dt_util.now().strftime("%Y-%m")
+        if current != self.cost_month:
+            self.cost_month, self.cost_total = current, 0.0
+        if month == self.cost_month and session.cost:
+            self.cost_total = round(self.cost_total + session.cost, 2)
+        self._cost_store.async_delay_save(
+            lambda: {"month": self.cost_month, "total": self.cost_total}, 1
+        )
+
+    # -- polling ---------------------------------------------------------------
+
+    async def _async_update_data(self) -> ParkStartData:
+        try:
+            permits = await self.client.async_get_permits()
+            plates = {p.permit_id: await self.client.async_get_plates(p) for p in permits}
+            sessions = await self.client.async_get_sessions()
+            balances: dict[int, Balance] = {}
+            for permit in permits:
+                try:
+                    balances[permit.permit_id] = await self.client.async_get_balance(permit)
+                except ParkStartConnectionError as err:
+                    # Not every portal or permit has a balance; parking works without.
+                    _LOGGER.debug("No balance for permit %s: %s", permit.permit_id, err)
+        except ParkStartAuthError as err:
+            raise ConfigEntryAuthFailed(str(err)) from err
+        except ParkStartError as err:
+            raise UpdateFailed(str(err)) from err
+
+        now = dt_util.utcnow()
+        sessions = [s for s in sessions if s.end > now]
+        data = ParkStartData(
+            permits={p.permit_id: p for p in permits},
+            plates=plates,
+            sessions=sessions,
+            balances=balances,
+        )
+        self._fire_session_events(self.data, data)
+        self._schedule_end_timer(data)
+        return data
+
+    def _fire_session_events(
+        self, old: ParkStartData | None, new: ParkStartData
+    ) -> None:
+        if old is None:
+            return
+        old_ids = {s.session_id: s for s in old.sessions}
+        new_ids = {s.session_id: s for s in new.sessions}
+        for session_id, session in new_ids.items():
+            if session_id not in old_ids:
+                source = self._pending_source.pop(session.plate, SOURCE_EXTERNAL)
+                self.hass.bus.async_fire(
+                    EVENT_SESSION_STARTED, self._event_data(session, source)
+                )
+        for session_id, session in old_ids.items():
+            if session_id not in new_ids:
+                source = self._pending_source.pop(
+                    f"stop:{session_id}", SOURCE_EXTERNAL
+                )
+                self._add_cost(session)
+                self.hass.bus.async_fire(
+                    EVENT_SESSION_ENDED, self._event_data(session, source)
+                )
+
+    def _event_data(self, session: ParkingSession, source: str) -> dict[str, object]:
+        plate = self.find_plate(session.plate, session.permit_id)
+        return {
+            "config_entry_id": self.config_entry.entry_id,
+            "session_id": session.session_id,
+            "license_plate": session.plate,
+            "name": plate.name if plate else session.label or session.plate,
+            "permit_id": session.permit_id,
+            "start": session.start.isoformat(),
+            "end": session.end.isoformat(),
+            "cost": session.cost,
+            "source": source,
+        }
+
+    def _schedule_end_timer(self, data: ParkStartData) -> None:
+        """Refresh right after the next session ends, so its switch turns off on time."""
+        if self._end_timer:
+            self._end_timer()
+            self._end_timer = None
+        ends = [s.end for s in data.sessions]
+        if not ends:
+            return
+        self._end_timer = async_track_point_in_utc_time(
+            self.hass, self._on_session_end, min(ends) + timedelta(seconds=30)
+        )
+
+    async def _on_session_end(self, _now: datetime) -> None:
+        self._end_timer = None
+        await self.async_request_refresh()
+
+    @callback
+    def async_shutdown_timers(self) -> None:
+        if self._end_timer:
+            self._end_timer()
+            self._end_timer = None
+
+    def default_end(self, now: datetime | None = None) -> datetime:
+        """When parking ends if nobody says: end of the day, or after a fixed duration."""
+        now = now or dt_util.now()
+        options = self.config_entry.options
+        if options.get(CONF_DEFAULT_END, DEFAULT_END_END_OF_DAY) == DEFAULT_END_DURATION:
+            hours = options.get(CONF_DEFAULT_DURATION, DEFAULT_DURATION_HOURS)
+            return now + timedelta(hours=hours)
+        return dt_util.start_of_local_day(now) + timedelta(days=1)
+
+    # -- lookups -------------------------------------------------------------
+
+    def find_plate(self, plate: str, permit_id: int | None = None) -> Plate | None:
+        """Find a saved plate by its licence plate."""
+        if self.data is None:
+            return None
+        wanted = normalize_plate(plate)
+        for saved in self.data.all_plates():
+            if saved.plate == wanted and permit_id in (None, saved.permit_id):
+                return saved
+        return None
+
+    def find_guest(self, name: str) -> Plate | None:
+        """Find a saved plate by its label (case-insensitive) or by the plate itself."""
+        if self.data is None:
+            return None
+        wanted = name.strip().casefold()
+        for saved in self.data.all_plates():
+            if saved.label and saved.label.casefold() == wanted:
+                return saved
+        return self.find_plate(name) if normalize_plate(name) else None
+
+    def sessions_for(self, plate: str, permit_id: int | None = None) -> list[ParkingSession]:
+        """Sessions of a plate, soonest first."""
+        if self.data is None:
+            return []
+        wanted = normalize_plate(plate)
+        return sorted(
+            (
+                s
+                for s in self.data.sessions
+                if s.plate == wanted and permit_id in (None, s.permit_id)
+            ),
+            key=lambda s: s.start,
+        )
+
+    def running_session(
+        self, plate: str, permit_id: int | None = None
+    ) -> ParkingSession | None:
+        """The session the plate parks under right now, if any."""
+        now = dt_util.utcnow()
+        return next(
+            (s for s in self.sessions_for(plate, permit_id) if s.is_running(now)), None
+        )
+
+    def permit_for(self, permit_id: int | None) -> Permit:
+        """The given permit, or the only one when none is given."""
+        if self.data is None or not self.data.permits:
+            raise HomeAssistantError("ParkStart has not loaded the permits yet")
+        if permit_id is not None:
+            if permit_id not in self.data.permits:
+                raise HomeAssistantError(f"Unknown permit {permit_id}")
+            return self.data.permits[permit_id]
+        if len(self.data.permits) > 1:
+            raise HomeAssistantError(
+                "This account has more than one permit; say which permit to use"
+            )
+        return next(iter(self.data.permits.values()))
+
+    # -- actions ---------------------------------------------------------------
+
+    async def async_start(
+        self, plate: str, end: datetime, permit_id: int | None = None
+    ) -> None:
+        """Start parking for a plate now, until the given end time."""
+        saved = self.find_plate(plate, permit_id)
+        permit = self.permit_for(saved.permit_id if saved else permit_id)
+        start = dt_util.utcnow()
+        if end <= start + timedelta(minutes=1):
+            raise HomeAssistantError("The end time must be in the future")
+        max_hours = self.config_entry.options.get(
+            CONF_MAX_DURATION, DEFAULT_MAX_DURATION_HOURS
+        )
+        if end - start > timedelta(hours=max_hours):
+            raise HomeAssistantError(
+                f"Parking would last longer than the maximum of {max_hours:g} hours"
+            )
+        running = self.running_session(plate, permit.permit_id)
+        if running and running.end >= end:
+            return
+        if running:
+            # Never stop a running session to extend it: if the new start failed,
+            # the car would be left without parking. Plan the extra time after it.
+            start = running.end
+        self._pending_source[normalize_plate(plate)] = SOURCE_HOME_ASSISTANT
+        try:
+            await self.client.async_start_session(permit, plate, start, end)
+        except ParkStartAuthError as err:
+            self.config_entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(f"ParkStart login failed: {err}") from err
+        except ParkStartError as err:
+            raise HomeAssistantError(f"Could not start parking: {err}") from err
+        finally:
+            await self.async_refresh()
+
+    async def async_stop(self, plate: str, permit_id: int | None = None) -> None:
+        """Stop the plate's running session."""
+        running = self.running_session(plate, permit_id)
+        if running is None:
+            return
+        self._pending_source[f"stop:{running.session_id}"] = SOURCE_HOME_ASSISTANT
+        try:
+            await self.client.async_stop_session(running.session_id)
+        except ParkStartError as err:
+            raise HomeAssistantError(f"Could not stop parking: {err}") from err
+        finally:
+            await self.async_refresh()
+
+    async def async_add_guest(
+        self, plate: str, name: str, permit_id: int | None = None
+    ) -> None:
+        """Save a plate with a name on the permit, in the portal itself."""
+        permit = self.permit_for(permit_id)
+        existing = self.find_plate(plate, permit.permit_id)
+        if existing:
+            raise HomeAssistantError(
+                f"{existing.plate} is already saved as {existing.name}"
+            )
+        try:
+            await self.client.async_add_plate(permit, plate, name)
+        except ParkStartError as err:
+            raise HomeAssistantError(f"Could not add the guest: {err}") from err
+        finally:
+            await self.async_refresh()
+
+    async def async_remove_guest(self, plate: str, permit_id: int | None = None) -> None:
+        """Remove a saved plate from the portal."""
+        saved = self.find_plate(plate, permit_id)
+        if saved is None:
+            raise HomeAssistantError(f"{normalize_plate(plate)} is not a saved plate")
+        try:
+            await self.client.async_remove_plate(saved)
+        except ParkStartError as err:
+            raise HomeAssistantError(f"Could not remove the guest: {err}") from err
+        finally:
+            await self.async_refresh()

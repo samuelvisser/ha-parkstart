@@ -1,0 +1,575 @@
+"""Async client for ParkStart parking permit portals (parkstart-<city>.parkpermit.eu).
+
+ParkStart has no public API. This client talks to the JSON endpoints that the
+portal's own web pages call, so it follows the portal's rules:
+
+* Logging in sets a cookie session. A failed login turns on a reCAPTCHA, so the
+  client never retries a login by itself.
+* Loading the login page while logged in logs the user out, so the client never
+  loads it to check whether it is logged in.
+* An expired session shows up as a redirect (or an HTML page) instead of JSON.
+  The client then logs in again once and repeats the call once.
+* Starting a session costs money. It is repeated only after a redirect, which
+  means the portal did not process it.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from html import unescape
+from typing import Any
+from urllib.parse import urljoin
+
+import aiohttp
+
+from .const import PORTAL_TIMEZONE
+
+_LOGGER = logging.getLogger(__name__)
+
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
+
+_TOKEN_RE = re.compile(
+    r'<input[^>]*name="__RequestVerificationToken"[^>]*value="([^"]*)"', re.IGNORECASE
+)
+_FORM_RE = re.compile(r"<form\b[^>]*>.*?</form>", re.IGNORECASE | re.DOTALL)
+_ACTION_RE = re.compile(r'\baction="([^"]*)"', re.IGNORECASE)
+_CAPTCHA_RE = re.compile(
+    r'name="ShowCaptcha"[^>]*value="True"|g-recaptcha', re.IGNORECASE
+)
+_PLAN_SESSION_RE = re.compile(r"planSession\.init\(\s*'(.*?)'\s*\)\s*;", re.DOTALL)
+_PLATE_CLEAN_RE = re.compile(r"[^A-Z0-9]")
+
+AUTH_COOKIE = ".AspNet._SSPAuthCookie"
+
+
+class ParkStartError(Exception):
+    """Base error of the ParkStart client."""
+
+
+class ParkStartConnectionError(ParkStartError):
+    """The portal could not be reached or gave an unexpected answer."""
+
+
+class ParkStartAuthError(ParkStartError):
+    """The portal refused the email address and password."""
+
+
+class ParkStartCaptchaError(ParkStartAuthError):
+    """The portal asks for a captcha, so it can't be logged in to from here."""
+
+
+class ParkStartRequestError(ParkStartError):
+    """The portal refused a request, with its own message."""
+
+
+def normalize_plate(plate: str) -> str:
+    """Return a licence plate in the portal's form: upper case, letters and digits only."""
+    return _PLATE_CLEAN_RE.sub("", plate.upper())
+
+
+def _to_portal_time(value: datetime) -> str:
+    """Format a time as the portal expects it: UTC, whole minutes, ending in Z."""
+    return value.astimezone(UTC).replace(second=0, microsecond=0).strftime(
+        "%Y-%m-%dT%H:%M:%S.000Z"
+    )
+
+
+def _from_portal_time(value: str) -> datetime:
+    """Parse a portal time. Despite their "Utc" names they are Dutch local times."""
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=PORTAL_TIMEZONE)
+    return parsed
+
+
+def _messages(result: dict[str, Any]) -> str:
+    """Join the user-facing messages of a refused request."""
+    texts: list[str] = []
+    for note in result.get("notifications") or []:
+        if isinstance(note, dict):
+            text = note.get("message") or note.get("text") or note.get("description")
+            if text:
+                texts.append(str(text))
+        elif note:
+            texts.append(str(note))
+    return "; ".join(texts) or "the portal refused the request"
+
+
+@dataclass(frozen=True, slots=True)
+class Permit:
+    """A parking permit of the account, such as a visitor permit."""
+
+    permit_id: int
+    customer_id: int
+    product: str
+    zone_code: str
+    zone_name: str
+    status: str
+    unlimited_balance: bool
+    time_balance: int | None
+
+    @classmethod
+    def from_portal(cls, data: dict[str, Any]) -> Permit:
+        return cls(
+            permit_id=int(data["id"]),
+            customer_id=int(data.get("customerId") or 0),
+            product=data.get("permitProduct") or "",
+            zone_code=data.get("paidParkingAreaId") or "",
+            zone_name=data.get("paidParkingAreaIdDescription")
+            or data.get("paidParkingAreaId")
+            or "",
+            status=data.get("status") or "",
+            unlimited_balance=bool(data.get("unlimitedTimeBalance")),
+            time_balance=data.get("timeBalance"),
+        )
+
+    @property
+    def title(self) -> str:
+        """A readable name, such as "Bezoeker bewoner (Sector 1)"."""
+        parts = [p for p in (self.product, self.zone_name) if p]
+        if len(parts) == 2:
+            return f"{parts[0]} ({parts[1]})"
+        return parts[0] if parts else f"Permit {self.permit_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class Plate:
+    """A licence plate saved on a permit, with the label the user gave it."""
+
+    plate: str
+    permit_id: int
+    label: str = ""
+    plate_id: int | None = None
+    vehicle: str = ""
+    color: str = ""
+
+    @property
+    def name(self) -> str:
+        """The label, or the plate when it has none."""
+        return self.label or self.plate
+
+
+@dataclass(frozen=True, slots=True)
+class ParkingSession:
+    """An active or planned parking session."""
+
+    session_id: int
+    permit_id: int
+    plate: str
+    label: str
+    start: datetime
+    end: datetime
+    cost: float | None
+    is_active: bool
+    zone: str
+    raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+    @classmethod
+    def from_portal(cls, data: dict[str, Any]) -> ParkingSession:
+        return cls(
+            session_id=int(data["id"]),
+            permit_id=int(data.get("permitId") or 0),
+            plate=normalize_plate(data.get("lp") or ""),
+            label=data.get("lpDescription") or "",
+            start=_from_portal_time(data["timeStartUtc"]),
+            end=_from_portal_time(data["timeEndUtc"]),
+            cost=data.get("costMoney"),
+            is_active=bool(data.get("isActive", True)),
+            zone=data.get("permitAreaDescription") or data.get("zoneCode") or "",
+            raw=data,
+        )
+
+    def is_running(self, now: datetime) -> bool:
+        """Whether the car may park under this session at the given time."""
+        return self.start <= now < self.end
+
+
+@dataclass(frozen=True, slots=True)
+class Balance:
+    """The money balance of a permit, as the portal's balance page shows it."""
+
+    permit_id: int
+    amount: float | None
+    resets_at: str | None
+    raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
+
+
+class ParkStartClient:
+    """Client for one account on one ParkStart portal."""
+
+    def __init__(
+        self,
+        session: aiohttp.ClientSession,
+        base_url: str,
+        email: str,
+        password: str,
+    ) -> None:
+        """Set up the client. The aiohttp session must have its own cookie jar."""
+        self._session = session
+        self._base_url = base_url.rstrip("/")
+        self._email = email
+        self._password = password
+        self._logged_in = False
+
+    @property
+    def base_url(self) -> str:
+        """The portal's address."""
+        return self._base_url
+
+    def _url(self, path: str) -> str:
+        return urljoin(f"{self._base_url}/", path.lstrip("/"))
+
+    # -- login ---------------------------------------------------------------
+
+    async def async_login(self) -> None:
+        """Log in once. Raises ParkStartAuthError when the portal refuses."""
+        self._session.cookie_jar.clear()
+        self._logged_in = False
+        try:
+            async with self._session.get(
+                self._url("/"), timeout=REQUEST_TIMEOUT
+            ) as resp:
+                if resp.status != 200:
+                    raise ParkStartConnectionError(
+                        f"Login page answered {resp.status}"
+                    )
+                page = await resp.text()
+                page_url = str(resp.url)
+
+            if _CAPTCHA_RE.search(page):
+                raise ParkStartCaptchaError(
+                    "The portal asks for a captcha; log in once on its website first"
+                )
+            form = next(
+                (f for f in _FORM_RE.findall(page) if "Password" in f), page
+            )
+            token = _TOKEN_RE.search(form) or _TOKEN_RE.search(page)
+            if token is None:
+                raise ParkStartConnectionError("No login form found on the portal")
+            action = _ACTION_RE.search(form)
+            post_url = urljoin(page_url, unescape(action.group(1))) if action else page_url
+
+            payload = {
+                "__RequestVerificationToken": token.group(1),
+                "Email": self._email,
+                "Password": self._password,
+                "ReturnUrl": "",
+                "RememberMe": "false",
+                "ShowCaptcha": "False",
+                "ScreenWidth": "1440",
+                "ScreenHeight": "900",
+            }
+            async with self._session.post(
+                post_url,
+                data=payload,
+                allow_redirects=False,
+                timeout=REQUEST_TIMEOUT,
+            ) as resp:
+                location = resp.headers.get("Location", "")
+                has_cookie = AUTH_COOKIE in resp.cookies and bool(
+                    resp.cookies[AUTH_COOKIE].value
+                )
+                if resp.status in (301, 302, 303) and (
+                    has_cookie or "/Customer" in location
+                ):
+                    self._logged_in = True
+                    return
+                body = await resp.text()
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise ParkStartConnectionError(f"Could not reach the portal: {err}") from err
+
+        if _CAPTCHA_RE.search(body):
+            raise ParkStartCaptchaError(
+                "The portal asks for a captcha; log in once on its website first"
+            )
+        raise ParkStartAuthError("The portal refused the email address or password")
+
+    # -- low-level requests ----------------------------------------------------
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: Any = None,
+        form: dict[str, str] | None = None,
+        referer: str = "/Customer/PlanSession",
+        expect_json: bool = True,
+        retry_unexpected_html: bool = True,
+    ) -> Any:
+        """Send an authenticated request; log in again once if the session expired."""
+        for attempt in (1, 2):
+            if not self._logged_in:
+                await self.async_login()
+            headers = {
+                "X-Requested-With": "XMLHttpRequest",
+                "Origin": self._base_url,
+                "Referer": self._url(referer),
+                "Accept": "application/json, text/javascript, */*; q=0.01",
+            }
+            kwargs: dict[str, Any] = {
+                "headers": headers,
+                "allow_redirects": False,
+                "timeout": REQUEST_TIMEOUT,
+            }
+            if json_body is not None:
+                kwargs["data"] = json.dumps(json_body)
+                headers["Content-Type"] = "application/json; charset=utf-8"
+            elif form is not None:
+                kwargs["data"] = form
+            try:
+                async with self._session.request(
+                    method, self._url(path), **kwargs
+                ) as resp:
+                    status = resp.status
+                    content_type = resp.headers.get("Content-Type", "")
+                    text = await resp.text()
+            except (aiohttp.ClientError, TimeoutError) as err:
+                raise ParkStartConnectionError(
+                    f"Could not reach the portal: {err}"
+                ) from err
+
+            redirected = status in (301, 302, 303, 401)
+            is_html = "html" in content_type and expect_json
+            if redirected or is_html:
+                # A redirect means the request was not processed. An HTML page with
+                # status 200 may mean it was, so only safe calls repeat after one.
+                self._logged_in = False
+                if attempt == 1 and (redirected or retry_unexpected_html):
+                    _LOGGER.debug("Session expired at %s, logging in again", path)
+                    continue
+                raise ParkStartConnectionError(
+                    f"The portal gave an unexpected answer to {path}"
+                )
+            if status >= 400:
+                raise ParkStartConnectionError(f"{path} answered {status}")
+            if not expect_json:
+                return text
+            if not text.strip():
+                return {}
+            try:
+                return json.loads(text)
+            except ValueError as err:
+                raise ParkStartConnectionError(
+                    f"{path} did not answer with JSON"
+                ) from err
+        raise ParkStartConnectionError(f"Could not complete {path}")  # pragma: no cover
+
+    async def _plan_session_model(self) -> dict[str, Any]:
+        """Read the data model the planning page embeds (permits, start template)."""
+        page = await self._request(
+            "GET", "/Customer/PlanSession", expect_json=False, referer="/"
+        )
+        match = _PLAN_SESSION_RE.search(page)
+        if match is None:
+            # Not the planning page, probably the login page of an expired session.
+            self._logged_in = False
+            page = await self._request(
+                "GET", "/Customer/PlanSession", expect_json=False, referer="/"
+            )
+            match = _PLAN_SESSION_RE.search(page)
+            if match is None:
+                raise ParkStartConnectionError("Could not read the planning page")
+        literal = match.group(1).replace('\\"', '"').replace("\\\\", "\\")
+        try:
+            return json.loads(literal)
+        except ValueError as err:
+            raise ParkStartConnectionError("Could not read the planning page") from err
+
+    # -- reading -------------------------------------------------------------
+
+    async def async_get_permits(self) -> list[Permit]:
+        """Return the account's permits."""
+        model = await self._plan_session_model()
+        return [Permit.from_portal(p) for p in model.get("permitList") or []]
+
+    async def async_get_plates(self, permit: Permit) -> list[Plate]:
+        """Return the plates saved on a permit, with their labels."""
+        try:
+            result = await self._request(
+                "POST",
+                "/Customer/LicensePlate/GetLPs/",
+                form={
+                    "requireTotalCount": "true",
+                    "skip": "0",
+                    "take": "500",
+                    "sort[0][selector]": "lp",
+                    "sort[0][desc]": "false",
+                    "cstId": str(permit.customer_id),
+                    "permitId": str(permit.permit_id),
+                    "searchString": "",
+                    "startIndex": "0",
+                    "pageSize": "0",
+                    "sortColumn": "",
+                    "sortDirection": "",
+                    "totalRows": "0",
+                    "pageCount": "-2147483648",
+                },
+                referer="/Customer/LicensePlate",
+            )
+            rows = result.get("data") if isinstance(result, dict) else None
+            if rows is None:
+                raise ParkStartConnectionError("No plate list in the answer")
+            return [
+                Plate(
+                    plate=normalize_plate(row.get("lp") or ""),
+                    permit_id=int(row.get("permitId") or permit.permit_id),
+                    label=(row.get("comment") or "").strip(),
+                    plate_id=row.get("lpId") or row.get("id") or None,
+                    vehicle=row.get("vehicleName") or "",
+                    color=row.get("vehicleColorEn") or row.get("vehicleColor") or "",
+                )
+                for row in rows
+                if row.get("lp")
+                and int(row.get("permitId") or permit.permit_id) == permit.permit_id
+            ]
+        except ParkStartConnectionError as err:
+            # Older portals only have the planning page's read-only plate list,
+            # without the ids needed to remove plates.
+            _LOGGER.debug("Plate management list unavailable (%s), using fallback", err)
+
+        result = await self._request(
+            "POST",
+            "/Customer/PlanSession/GetLicensePlates",
+            json_body={"permitId": permit.permit_id},
+        )
+        return [
+            Plate(
+                plate=normalize_plate(row.get("licensePlate") or ""),
+                permit_id=permit.permit_id,
+                label=(row.get("comment") or "").strip(),
+                vehicle=row.get("vehicleName") or "",
+                color=row.get("vehicleColorEn") or row.get("vehicleColor") or "",
+            )
+            for row in result.get("licensePlates") or []
+            if row.get("licensePlate")
+        ]
+
+    async def async_get_balance(self, permit: Permit) -> Balance:
+        """Return the permit's balance."""
+        result = await self._request(
+            "POST",
+            "/Customer/PlanSession/GetBalanceInfo",
+            json_body={"permitId": permit.permit_id},
+        )
+        data = result.get("data", result) if isinstance(result, dict) else {}
+        amount = data.get("saldo")
+        try:
+            amount = float(amount) if amount is not None else None
+        except (TypeError, ValueError):
+            amount = None
+        return Balance(
+            permit_id=permit.permit_id,
+            amount=amount,
+            resets_at=data.get("balanceResetTime"),
+            raw=data,
+        )
+
+    async def async_get_sessions(self) -> list[ParkingSession]:
+        """Return the account's active and planned sessions."""
+        result = await self._request(
+            "POST",
+            "/Customer/SessionsOverview/GetParkingSessions/",
+            form={
+                "skip": "0",
+                "take": "100",
+                "requireTotalCount": "true",
+                "cstId": "0",
+                "vstId": "0",
+                "searchString": "",
+                "startIndex": "0",
+                "pageSize": "0",
+                "sortColumn": "",
+                "sortDirection": "",
+                "totalRows": "0",
+                "pageCount": "-2147483648",
+            },
+            referer="/Customer/SessionsOverview/Index/",
+        )
+        return [
+            ParkingSession.from_portal(row)
+            for row in (result.get("data") or [])
+            if row.get("id") and row.get("timeStartUtc") and row.get("timeEndUtc")
+        ]
+
+    # -- changing --------------------------------------------------------------
+
+    async def async_add_plate(self, permit: Permit, plate: str, label: str) -> None:
+        """Save a plate with a label on a permit."""
+        lp = normalize_plate(plate)
+        result = await self._request(
+            "POST",
+            "/Customer/LicensePlate/AddNewLP",
+            json_body={
+                "id": 0,
+                "permitId": permit.permit_id,
+                "permitProduct": None,
+                "lp": lp,
+                "formattedLP": lp,
+                "favorite": False,
+                "status": None,
+                "comment": label,
+                "countryCode": None,
+                "duplicateCode": None,
+                "lpId": 0,
+                "customerId": permit.customer_id,
+            },
+            referer="/Customer/LicensePlate",
+        )
+        if not result.get("successful"):
+            raise ParkStartRequestError(_messages(result))
+
+    async def async_remove_plate(self, plate: Plate) -> None:
+        """Remove a saved plate."""
+        if plate.plate_id is None:
+            raise ParkStartRequestError(
+                "This portal does not tell which id the plate has, so it can't be removed"
+            )
+        result = await self._request(
+            "POST",
+            "/Customer/LicensePlate/DeleteLP",
+            json_body={"lpId": plate.plate_id},
+            referer="/Customer/LicensePlate",
+        )
+        if not result.get("successful"):
+            raise ParkStartRequestError(_messages(result))
+
+    async def async_start_session(
+        self, permit: Permit, plate: str, start: datetime, end: datetime
+    ) -> None:
+        """Start (or plan, for a later start) a paid session. Costs money."""
+        model = await self._plan_session_model()
+        template = model.get("addItem")
+        if not isinstance(template, dict):
+            raise ParkStartConnectionError("The planning page has no session template")
+        payload = {
+            **template,
+            "permitId": permit.permit_id,
+            "currentPermitId": permit.permit_id,
+            "lp": normalize_plate(plate),
+            "timeStart": _to_portal_time(start),
+            "timeEnd": _to_portal_time(end),
+            "saveMode": True,
+        }
+        result = await self._request(
+            "POST",
+            "/Customer/PlanSession/StartParkingSession",
+            json_body=payload,
+            retry_unexpected_html=False,
+        )
+        if not result.get("successful"):
+            raise ParkStartRequestError(_messages(result))
+
+    async def async_stop_session(self, session_id: int) -> None:
+        """Stop an active session, or cancel a planned one."""
+        result = await self._request(
+            "POST",
+            "/Customer/PlanSession/StopParkingSession",
+            json_body={"parkingSessionId": session_id},
+        )
+        if not result.get("successful"):
+            raise ParkStartRequestError(_messages(result))
