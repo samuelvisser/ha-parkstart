@@ -22,6 +22,7 @@ const TEXT = {
     residentsHelp: "Plates on a resident permit, such as your own car. They get no time limits or notifications.",
     addHomekit: "Add to HomeKit",
     inHomekit: "In HomeKit",
+    removeHomekit: "Remove from HomeKit",
     removeHomekitConfirm: "Take {name} off the HomeKit bridge {bridge}?",
     noGuests: "No guests yet. Add one below; it is saved in ParkStart too.",
     parkedUntil: "Parked until {time}",
@@ -89,6 +90,7 @@ const TEXT = {
     residentsHelp: "Kentekens op een bewonersvergunning, zoals je eigen auto. Die krijgen geen tijdslimieten of meldingen.",
     addHomekit: "Naar HomeKit",
     inHomekit: "In HomeKit",
+    removeHomekit: "Uit HomeKit halen",
     removeHomekitConfirm: "{name} van de HomeKit-bridge {bridge} halen?",
     noGuests: "Nog geen gasten. Voeg er hieronder een toe; die wordt ook in ParkStart opgeslagen.",
     parkedUntil: "Geparkeerd tot {time}",
@@ -453,12 +455,14 @@ class ParkStartPanel extends HTMLElement {
             )}</button>
             ${
               account.homekit_bridge && guest.entity_id
-                ? `<button class="flat${guest.in_homekit ? " active" : ""}" data-action="homekit" data-name="${esc(
+                ? `${
+                    guest.in_homekit ? `<span class="in-homekit">✓ ${esc(t.inHomekit)}</span>` : ""
+                  }<button class="flat${guest.in_homekit ? " danger" : ""}" data-action="homekit" data-name="${esc(
                     guest.name,
                   )}" data-bridge="${esc(account.homekit_bridge)}" data-enabled="${
                     guest.in_homekit ? "" : "1"
                   }" ${data} ${this._busy ? "disabled" : ""}>${esc(
-                    guest.in_homekit ? `✓ ${t.inHomekit}` : t.addHomekit,
+                    guest.in_homekit ? t.removeHomekit : t.addHomekit,
                   )}</button>`
                 : ""
             }
@@ -727,7 +731,7 @@ const STYLE = `
   button.flat { background: transparent; color: var(--primary-color, #03a9f4); padding: 7px 8px; }
   button.danger { color: var(--error-color, #c62828); }
   button.stop { background: var(--error-color, #c62828); }
-  button.active { color: var(--success-color, #2e7d32); }
+  .in-homekit { color: var(--success-color, #2e7d32); font-size: 14px; padding: 0 4px; }
   input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); color: var(--primary-text-color); }
   .plate-input { text-transform: uppercase; width: 140px; }

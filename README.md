@@ -63,7 +63,7 @@ duration in the integration's options.
 Plates on a resident permit, such as your own car, are listed apart under *Residents' cars*.
 
 To put guests in Apple Home, pick a *HomeKit bridge for guests* in the options (off by default).
-Each guest then gets an *Add to HomeKit* button, which puts the guest's switch, and the next-visit
+Each guest then gets an *Add to HomeKit* button (and *Remove from HomeKit* once added), which puts the guest's switch, and the next-visit
 switch of their schedules, on that bridge. A bridge whose filter can't take one entity without
 changing others is left alone, with a message.
 
