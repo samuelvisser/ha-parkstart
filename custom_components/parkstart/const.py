@@ -15,6 +15,7 @@ CONF_PORTAL_URL: Final = "portal_url"
 # Options
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_SIGN_IN_PAUSE: Final = "sign_in_pause"
+CONF_START_DELAY: Final = "start_delay"
 CONF_DEFAULT_END: Final = "default_end"
 CONF_DEFAULT_DURATION: Final = "default_duration"
 CONF_CALENDARS: Final = "calendars"
@@ -36,6 +37,9 @@ DEFAULT_SCAN_INTERVAL_MINUTES: Final = 5
 # A login signs out every other browser on the account. After someone else logs
 # in, updates wait this long before logging in again (actions don't wait).
 DEFAULT_SIGN_IN_PAUSE_MINUTES: Final = 15
+# A guest switch waits this long before it really starts (paid) parking, so a
+# switch turned on by mistake can be turned off again at no cost.
+DEFAULT_START_DELAY_SECONDS: Final = 15
 DEFAULT_DURATION_HOURS: Final = 4
 DEFAULT_LOOKAHEAD_DAYS: Final = 60
 DEFAULT_MAX_MANUAL_HOURS: Final = 24 * 7

@@ -60,6 +60,11 @@ their plate and a name.
 The guest switches start parking until the end of the day by default. Change that to a fixed
 duration in the integration's options.
 
+A guest switch waits 15 seconds before it really starts (paid) parking, and shows as on meanwhile,
+with `start_pending_until`. Turn it off within that time and nothing is started. Set this *undo
+time* in the options (0 starts at once). Schedules, arrivals and actions never wait. A wait cut
+short by a restart of Home Assistant starts nothing.
+
 ### Schedules
 
 On the ParkStart page, create a schedule calendar (or pick existing calendars in the integration's

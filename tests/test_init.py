@@ -11,7 +11,7 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.parkstart.config_flow import portal_url
 from custom_components.parkstart.const import (
@@ -65,11 +65,45 @@ async def test_guest_switches(
     await hass.services.async_call(
         "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
     )
+    # The switch waits out the undo time before it really starts parking.
+    state = hass.states.get("switch.parking_visitor_a")
+    assert state.state == "on"
+    assert state.attributes["start_pending_until"] is not None
+    assert portal_state.starts == []
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
+    await hass.async_block_till_done()
     body = portal_state.starts[0]
     assert body["lp"] == "XX000X"
     # Ends at local midnight by default.
     end = dt_util.parse_datetime(body["timeEnd"].replace(".000Z", "+00:00"))
     assert dt_util.as_local(end) == dt_util.start_of_local_day() + timedelta(days=1)
+
+
+async def test_switch_turned_off_within_undo_time_starts_nothing(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+    )
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+    )
+    assert hass.states.get("switch.parking_visitor_a").state == "off"
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=60))
+    await hass.async_block_till_done()
+    assert portal_state.starts == []
+    assert portal_state.stops == []
+
+
+async def test_undo_time_zero_starts_at_once(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "start_delay": 0})
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+    )
+    assert len(portal_state.starts) == 1
 
 
 async def test_turn_off_stops_running_session(
@@ -209,6 +243,8 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
             "max_automatic_hours": 24,
             "lookahead_days": 60,
             "scan_interval": 5,
+            "start_delay": 30,
+            "sign_in_pause": 15,
         },
     )
     assert result["step_id"] == "products"
@@ -220,6 +256,7 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["max_automatic_hours"] == 24
+    assert entry.options["start_delay"] == 30
     assert entry.options["permit_types"] == {"10001": "resident"}
 
 
