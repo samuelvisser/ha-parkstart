@@ -2,7 +2,7 @@ blueprint:
   name: ParkStart - parking notifications
   description: >-
     Push a notification when guest parking starts, ends, or a scheduled visit
-    could not start. Subscriptions, such as your own car, are left out unless
+    could not start. Resident permits, such as your own car, are left out unless
     you include them.
   domain: automation
   source_url: https://github.com/samuelvisser/ha-parkstart/blob/main/blueprints/automation/parkstart/parking_notifications.yaml
@@ -50,9 +50,9 @@ blueprint:
               value: en
             - label: Nederlands
               value: nl
-    include_subscriptions:
-      name: Include subscriptions
-      description: Also notify about sessions that are not guest parking.
+    include_resident:
+      name: Include resident permits
+      description: Also notify about sessions on resident permits.
       default: false
       selector:
         boolean: {}
@@ -75,7 +75,7 @@ variables:
   language: !input language
   events: !input events
   started_by: !input started_by
-  include_subscriptions: !input include_subscriptions
+  include_resident: !input include_resident
   nl: "{{ language == 'nl' }}"
   data: "{{ trigger.event.data }}"
   name: "{{ data.name | default(data.license_plate, true) | default('?', true) }}"
@@ -93,7 +93,7 @@ conditions:
   - condition: template
     value_template: "{{ trigger.id in events }}"
   - condition: template
-    value_template: "{{ include_subscriptions or data.guest is not defined or data.guest }}"
+    value_template: "{{ include_resident or data.guest is not defined or data.guest }}"
   - condition: template
     value_template: >-
       {{ trigger.id == 'failed' or data.started_by is not defined or data.started_by in started_by }}

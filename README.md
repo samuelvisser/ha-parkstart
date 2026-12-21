@@ -24,7 +24,7 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
   them. Parking starts when the first comes home and stops once all have been away for a while.
 - **ParkStart page in the sidebar** to manage guests, schedules and arrival devices.
 - **Time limits.** Parking started by hand and parking started automatically each have a longest
-  time (a week and a day by default); a session past its limit is stopped. Subscriptions, such as
+  time (a week and a day by default); a session past its limit is stopped. Resident permits, such as
   your own car's permanent session, are never limited.
 - **Blueprints** for push notifications, a repeating critical alert when a limit stopped parking,
   and long-parking reminders with quiet hours.
@@ -136,7 +136,7 @@ data:
 
 `parkstart_session_started`, `parkstart_session_ended`, `parkstart_schedule_failed` and
 `parkstart_limit_reached`, also available as device triggers in the automation editor. Session events
-carry `started_by` (`manual` or `automatic`), `source`, `guest` (false for subscriptions) and
+carry `started_by` (`manual` or `automatic`), `source`, `guest` (false for resident permits) and
 `limit_end`.
 
 ## How it works
