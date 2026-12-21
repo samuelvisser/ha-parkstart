@@ -49,6 +49,7 @@
           "calendars": "Agenda's met schema's",
           "lookahead_days": "Vooruitkijken in agenda's",
           "scan_interval": "Bijwerkinterval",
+          "name_template": "Naam van gastschakelaars",
           "sign_in_pause": "Pauze na inloggen elders",
           "start_delay": "Bedenktijd voor gastschakelaars",
           "homekit_bridge": "HomeKit-bridge voor gasten"
@@ -59,6 +60,7 @@
           "max_automatic_hours": "Parkeren gestart door een schema of een telefoon die thuiskomt stopt na deze tijd.",
           "calendars": "Elke afspraak in deze agenda's is een bezoek: de titel is de naam van een gast zoals in ParkStart opgeslagen, of een kenteken. Parkeren start bij het begin van het bezoek en stopt aan het einde.",
           "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema.",
+          "name_template": "Optioneel template voor de volledige naam van de schakelaar van elke gast, die ook HomeKit, Google Home en spraakassistenten gebruiken. Variabelen: name (de naam van de gast, of het kenteken als die er geen heeft), label, plate en account. Bijvoorbeeld: Parkeren {{ name }}. Laat leeg voor de accountnaam gevolgd door de naam van de gast. De Woning-app kan de oude naam houden van een schakelaar die er al staat: haal die uit HomeKit en voeg hem opnieuw toe.",
           "sign_in_pause": "ParkStart staat één login tegelijk toe: inloggen hier logt je uit op de website of app, en andersom. Nadat iemand elders inlogt, wachten updates zo lang voordat ze opnieuw inloggen. Parkeren starten en stoppen wacht nooit.",
           "start_delay": "Een gastschakelaar wacht zo lang voordat het (betaalde) parkeren echt start. Zet je hem binnen deze tijd weer uit, dan wordt er niets gestart. 0 start meteen. Schema's, aankomst en acties wachten nooit.",
           "homekit_bridge": "Toont op de ParkStart-pagina bij elke gast een HomeKit-knop, die de schakelaar van de gast (en de volgend-bezoek-schakelaar van hun schema's) op deze bridge zet. Laat leeg om dit uit te zetten."
@@ -68,6 +70,9 @@
         "title": "Parkeerproducten",
         "description": "Geef per parkeerproduct aan wat het is. Bezoekersvergunningen krijgen meldingen, herinneringen en tijdslimieten. Bewonersvergunningen, zoals die waarmee je eigen auto geparkeerd staat, nooit."
       }
+    },
+    "error": {
+      "invalid_template": "Dit template maakt geen naam: controleer het, bijvoorbeeld Parkeren {{ name }}."
     }
   },
   "selector": {

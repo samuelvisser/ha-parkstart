@@ -67,6 +67,12 @@ Each guest then gets an *Add to HomeKit* button (and *Remove from HomeKit* once 
 switch of their schedules, on that bridge. A bridge whose filter can't take one entity without
 changing others is left alone, with a message.
 
+Guest switches are called after the account and the guest, such as *Parking Visitor A*. An optional
+*Guest switch name* template in the options sets the whole name instead, such as `{{ name }} parking`
+(variables: `name`, `label`, `plate`, `account`). HomeKit, Google Home and voice assistants use that
+name too; the Home app may keep the old name of a switch it already has until you remove it from
+HomeKit and add it again.
+
 A guest switch waits 15 seconds before it really starts (paid) parking, and shows as on meanwhile,
 with `start_pending_until`. Turn it off within that time and nothing is started. Set this *undo
 time* in the options (0 starts at once). Schedules, arrivals and actions never wait. A wait cut
