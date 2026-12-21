@@ -126,7 +126,7 @@ async def test_visit_starts_parking(
     # The switch now shows the visit after this one.
     switch = hass.states.get("switch.parking_visitor_a_next_visit")
     assert switch.attributes["start"].startswith("2027-01-18T09:00:00")
-    guest = hass.states.get("switch.parking_visitor_a")
+    guest = hass.states.get("switch.parking_visitor_a_xx000x")
     assert guest.state == "on"
     assert guest.attributes["started_by"] == "automatic"
 

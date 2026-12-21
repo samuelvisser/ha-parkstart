@@ -73,6 +73,8 @@ account and the guest, such as *Parking Visitor A*; an optional *Guest switch na
 options sets the whole name instead, such as `{{ name }} parking` (variables: `name`, `label`,
 `plate`, `account`). HomeKit, Google Home and voice assistants use that name too; the Home app may
 keep the old name of a switch it already has until you remove it from HomeKit and add it again.
+A new guest switch's entity id includes the plate, such as `switch.parking_visitor_a_xx000x`, so a guest
+saved again under a new plate gets a new switch rather than the old one's id.
 
 A guest switch waits 15 seconds before it really starts (paid) parking, and shows as on meanwhile,
 with `start_pending_until`. Turn it off within that time and nothing is started. Set this *undo

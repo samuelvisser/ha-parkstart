@@ -165,7 +165,7 @@ async def test_long_parking_reminder_quiet_hours(hass: HomeAssistant, freezer: A
     local = dt_util.now().replace(hour=3, minute=0, second=0, microsecond=0)
     freezer.move_to(local)
     hass.states.async_set(
-        "switch.parking_visitor_a",
+        "switch.parking_visitor_a_xx000x",
         "on",
         {
             "friendly_name": "Parking visitor a",
