@@ -327,7 +327,17 @@ class ParkStartClient:
                 async with self._session.request(method, self._url(path), **kwargs) as resp:
                     status = resp.status
                     content_type = resp.headers.get("Content-Type", "")
+                    location = resp.headers.get("Location", "")
                     text = await resp.text()
+                    _LOGGER.debug(
+                        "%s %s: HTTP %s %s %s %.300s",
+                        method,
+                        path,
+                        status,
+                        content_type,
+                        location,
+                        text if status >= 300 or "html" in content_type else "",
+                    )
             except (aiohttp.ClientError, TimeoutError) as err:
                 raise ParkStartConnectionError(f"Could not reach the portal: {err}") from err
 
@@ -340,7 +350,10 @@ class ParkStartClient:
                 if attempt == 1 and (redirected or retry_unexpected_html):
                     _LOGGER.debug("Session expired at %s, logging in again", path)
                     continue
-                raise ParkStartConnectionError(f"The portal gave an unexpected answer to {path}")
+                raise ParkStartConnectionError(
+                    f"The portal gave an unexpected answer to {path} "
+                    f"(HTTP {status}, {location or content_type or 'no content type'})"
+                )
             if status >= 400:
                 raise ParkStartConnectionError(f"{path} answered {status}")
             if not expect_json:
@@ -468,7 +481,7 @@ class ParkStartClient:
             "/Customer/SessionsOverview/GetParkingSessions/",
             form={
                 "skip": "0",
-                "take": "100",
+                "take": "50",
                 "requireTotalCount": "true",
                 "cstId": "0",
                 "vstId": "0",
