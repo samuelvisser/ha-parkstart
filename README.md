@@ -60,7 +60,7 @@ their plate and a name.
 The guest switches start parking until the end of the day by default. Change that to a fixed
 duration in the integration's options.
 
-Plates on a resident permit, such as your own car, are listed apart under *Residents' cars*.
+Plates on a resident permit, such as your own car, are left out: they get no row, switch or device.
 
 To put guests in Apple Home, pick a *HomeKit bridge for guests* in the options (off by default).
 Each guest then gets an *Add to HomeKit* button (and *Remove from HomeKit* once added), which puts the guest's switch, and the next-visit

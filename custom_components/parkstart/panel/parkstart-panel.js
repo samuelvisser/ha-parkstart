@@ -18,8 +18,6 @@ const TEXT = {
     costMonth: "Cost this month",
     portal: "Open ParkStart",
     guests: "Guests",
-    residents: "Residents' cars",
-    residentsHelp: "Plates on a resident permit, such as your own car. They get no time limits or notifications.",
     addHomekit: "Add to HomeKit",
     inHomekit: "In HomeKit",
     removeHomekit: "Remove from HomeKit",
@@ -88,8 +86,6 @@ const TEXT = {
     costMonth: "Kosten deze maand",
     portal: "ParkStart openen",
     guests: "Gasten",
-    residents: "Auto's van bewoners",
-    residentsHelp: "Kentekens op een bewonersvergunning, zoals je eigen auto. Die krijgen geen tijdslimieten of meldingen.",
     addHomekit: "Naar HomeKit",
     inHomekit: "In HomeKit",
     removeHomekit: "Uit HomeKit halen",
@@ -342,9 +338,8 @@ class ParkStartPanel extends HTMLElement {
 
   _renderAccount(account) {
     const t = this._t;
-    // Resident permits (a resident's own car) get their own list, apart from guests.
-    const residents = account.guests.filter((g) => g.resident);
-    const guests = account.guests.filter((g) => !g.resident);
+    // The server leaves out resident permits (a resident's own car): only guests.
+    const guests = account.guests;
     const balances = account.permits
       .filter((p) => p.balance !== null && p.balance !== undefined)
       .map(
@@ -371,15 +366,6 @@ class ParkStartPanel extends HTMLElement {
         </div>
         ${account.last_update_success ? "" : `<div class="error">${esc(t.updateFailed)}</div>`}
       </section>
-      ${
-        residents.length
-          ? `<section class="card">
-              <h2>${esc(t.residents)}</h2>
-              <p class="muted">${esc(t.residentsHelp)}</p>
-              ${residents.map((g) => this._renderGuest(account, g)).join("")}
-            </section>`
-          : ""
-      }
       <section class="card">
         <h2>${esc(t.guests)}</h2>
         ${

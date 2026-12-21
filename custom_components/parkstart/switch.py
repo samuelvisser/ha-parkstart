@@ -41,14 +41,12 @@ async def async_setup_entry(
             entry,
             "switch",
             guest_prefix,
-            lambda: (plate_key(p) for p in coordinator.data.all_plates()),
+            lambda: (plate_key(p) for p in coordinator.guest_plates()),
             lambda key: GuestParkingSwitch(coordinator, key),
             async_add_entities,
             known_guests,
         )
-        remove_stale_guest_devices(
-            hass, entry, (plate_key(p) for p in coordinator.data.all_plates())
-        )
+        remove_stale_guest_devices(hass, entry, (plate_key(p) for p in coordinator.guest_plates()))
 
     sync_guests()
     entry.async_on_unload(coordinator.async_add_listener(sync_guests))

@@ -51,7 +51,7 @@ async def async_setup_entry(
                 entry,
                 "sensor",
                 f"{entry.entry_id}_{cls.key_name}_",
-                lambda: (plate_key(p) for p in coordinator.data.all_plates()),
+                lambda: (plate_key(p) for p in coordinator.guest_plates()),
                 lambda key, cls=cls: cls(coordinator, key),
                 async_add_entities,
                 known[cls],
