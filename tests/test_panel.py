@@ -63,3 +63,25 @@ async def test_overview_and_actions(
         pass
     assert msg["success"], msg
     assert portal_state.starts[-1]["lp"] == "AB123C"
+
+
+async def test_sidebar_panel_without_panel_custom_component(
+    hass: HomeAssistant, entry: MockConfigEntry
+) -> None:
+    """The page shows when the frontend runs, even though panel_custom is not set up.
+
+    panel_custom is only a component when configured in YAML, so the integration
+    must not wait for it.
+    """
+    from homeassistant.components.frontend import DATA_PANELS
+
+    assert await async_setup_component(hass, "http", {})
+    hass.config.components.add("frontend")
+    assert "panel_custom" not in hass.config.components
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "parkstart" in hass.data.get(DATA_PANELS, {})
+
+    await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert "parkstart" not in hass.data.get(DATA_PANELS, {})

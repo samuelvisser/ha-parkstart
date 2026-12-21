@@ -370,7 +370,9 @@ async def async_register_panel(hass: HomeAssistant, version: str) -> None:
             websocket_api.async_register_command(hass, command)
         data["commands"] = True
     hass.bus.async_fire("parkstart_accounts_changed")
-    if not {"frontend", "http", "panel_custom"} <= hass.config.components:
+    # panel_custom is a helper library here: it is never set up as a component
+    # unless configured in YAML, so only the frontend and http must be loaded.
+    if not {"frontend", "http"} <= hass.config.components:
         return  # no frontend (tests, headless setups): nothing to show it in
     if not data["static"]:
         await hass.http.async_register_static_paths(
