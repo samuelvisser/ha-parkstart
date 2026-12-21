@@ -146,6 +146,12 @@ use, so a change to the portal can break it. It logs in once and never retries a
 because the portal turns on a captcha after failed logins. If that happens, log in once on the
 portal's website and re-authenticate in Home Assistant.
 
+A ParkStart account can be logged in at one place at a time: logging in from Home Assistant signs
+you out on the website or app, and logging in there signs Home Assistant out. So after a login
+elsewhere, Home Assistant waits before it logs in again for its updates (*Pause after a login
+elsewhere*, 15 minutes by default), and its entities are unavailable meanwhile. Starting and
+stopping parking, from a switch, a schedule or an action, never waits: it logs in right away.
+
 The portal lists only active and planned sessions, so *cost this month* counts the sessions Home
 Assistant saw; a session that starts and ends between two updates (every 5 minutes by default) is
 missed.

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from aiohttp import CookieJar
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant
@@ -13,7 +15,12 @@ from homeassistant.loader import async_get_integration
 
 from .api import ParkStartClient
 from .arrival import GuestManager
-from .const import CONF_PORTAL_URL, DOMAIN
+from .const import (
+    CONF_PORTAL_URL,
+    CONF_SIGN_IN_PAUSE,
+    DEFAULT_SIGN_IN_PAUSE_MINUTES,
+    DOMAIN,
+)
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
 from .panel import async_register_panel, async_remove_panel_if_unused
 from .schedule import ScheduleManager
@@ -34,7 +41,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
     """Set up one ParkStart account."""
     session = async_create_clientsession(hass, cookie_jar=CookieJar(unsafe=True))
     client = ParkStartClient(
-        session, entry.data[CONF_PORTAL_URL], entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD]
+        session,
+        entry.data[CONF_PORTAL_URL],
+        entry.data[CONF_EMAIL],
+        entry.data[CONF_PASSWORD],
+        sign_in_pause=timedelta(
+            minutes=entry.options.get(CONF_SIGN_IN_PAUSE, DEFAULT_SIGN_IN_PAUSE_MINUTES)
+        ),
     )
     coordinator = ParkStartCoordinator(hass, entry, client)
     await coordinator.async_load_costs()

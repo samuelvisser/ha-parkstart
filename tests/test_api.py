@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -12,10 +12,11 @@ from custom_components.parkstart.api import (
     ParkStartClient,
     ParkStartConnectionError,
     ParkStartRequestError,
+    ParkStartSignedOutError,
     normalize_plate,
 )
 
-from .fake_portal import PortalState
+from .fake_portal import EMAIL, PASSWORD, PortalState
 
 
 def test_normalize_plate() -> None:
@@ -51,13 +52,53 @@ async def test_captcha(client: ParkStartClient, portal_state: PortalState) -> No
     assert portal_state.failed_logins == 0
 
 
-async def test_expired_session_logs_in_again_once(
+async def test_signed_out_reads_wait(client: ParkStartClient, portal_state: PortalState) -> None:
+    """A login elsewhere signs the client out: reads wait, actions log in again."""
+    permit = (await client.async_get_permits())[0]
+    portal_state.expire_next = True
+    with pytest.raises(ParkStartSignedOutError) as err:
+        await client.async_get_plates(permit)
+    assert portal_state.logins == 1
+    assert err.value.retry_at > datetime.now(UTC)
+
+    # Another client for the same account (a reload) waits too.
+    other = ParkStartClient(client._session, client.base_url, EMAIL, PASSWORD)
+    with pytest.raises(ParkStartSignedOutError):
+        await other.async_get_permits()
+    assert portal_state.logins == 1
+
+    # Actions don't wait.
+    await client.async_add_plate(permit, "zz-22-zz", "Visitor B")
+    assert portal_state.logins == 2
+    await client.async_get_plates(permit)
+    assert portal_state.logins == 2
+
+
+async def test_signed_out_reads_resume_after_pause(
     client: ParkStartClient, portal_state: PortalState
 ) -> None:
     permit = (await client.async_get_permits())[0]
     portal_state.expire_next = True
+    with pytest.raises(ParkStartSignedOutError):
+        await client.async_get_plates(permit)
+    client.sign_in_pause = timedelta(0)
     await client.async_get_plates(permit)
     assert portal_state.logins == 2
+
+
+async def test_sessions_use_customer_id(client: ParkStartClient, portal_state: PortalState) -> None:
+    portal_state.sessions = [
+        {
+            "id": 7,
+            "permitId": 10001,
+            "lp": "XX000X",
+            "timeStartUtc": "2030-01-07T10:00:00",
+            "timeEndUtc": "2030-01-07T15:00:00",
+        }
+    ]
+    sessions = await client.async_get_sessions()
+    assert [s.session_id for s in sessions] == [7]
+    assert portal_state.logins == 1
 
 
 async def test_plate_list_fallback(client: ParkStartClient, portal_state: PortalState) -> None:

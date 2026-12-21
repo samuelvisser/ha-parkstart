@@ -48,14 +48,16 @@
           "max_automatic_hours": "Langste automatische parkeertijd",
           "calendars": "Agenda's met schema's",
           "lookahead_days": "Vooruitkijken in agenda's",
-          "scan_interval": "Bijwerkinterval"
+          "scan_interval": "Bijwerkinterval",
+          "sign_in_pause": "Pauze na inloggen elders"
         },
         "data_description": {
           "default_end": "Tot het einde van de dag, of de duur hieronder.",
           "max_manual_hours": "Met de hand gestart parkeren (een schakelaar, het dashboard, een actie, de app of website) stopt na deze tijd.",
           "max_automatic_hours": "Parkeren gestart door een schema of een telefoon die thuiskomt stopt na deze tijd.",
           "calendars": "Elke afspraak in deze agenda's is een bezoek: de titel is de naam van een gast zoals in ParkStart opgeslagen, of een kenteken. Parkeren start bij het begin van het bezoek en stopt aan het einde.",
-          "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema."
+          "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema.",
+          "sign_in_pause": "ParkStart staat één login tegelijk toe: inloggen hier logt je uit op de website of app, en andersom. Nadat iemand elders inlogt, wachten updates zo lang voordat ze opnieuw inloggen. Parkeren starten en stoppen wacht nooit."
         }
       },
       "products": {
