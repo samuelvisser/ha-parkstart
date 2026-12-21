@@ -24,7 +24,7 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
   them. Parking starts when the first comes home and stops once all have been away for a while.
 - **ParkStart page in the sidebar** to manage guests, schedules and arrival devices.
 - **Time limits.** Parking started by hand and parking started automatically each have a longest
-  time (a week and a day by default); a session past its limit is stopped. Subscriptions, such as
+  time (a week and a day by default); a session past its limit is stopped. Resident permits, such as
   your own car's permanent session, are never limited.
 - **Blueprints** for push notifications, a repeating critical alert when a limit stopped parking,
   and long-parking reminders with quiet hours.
@@ -42,6 +42,7 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
 3. **Settings › Devices & services › Add integration › ParkStart.**
 4. Enter your municipality (for example `Gouda`) or your portal's address, and the email address and
    password of your ParkStart account.
+5. Say for each parking product whether it is a guest permit or a resident permit.
 
 ### Manual
 
@@ -89,9 +90,11 @@ parking** (default 24 hours) set how long a session may last. Manual means start
 switch, the ParkStart page, an action, the app or the website. Automatic means a schedule or an
 arriving phone. A session past its limit is stopped and `parkstart_limit_reached` fires.
 
-**Guest permits** says which permits are guest parking. Left empty, every session counts except ones
-planned for longer than a month, which are taken to be subscriptions (such as your own car) and are
-never limited.
+When you sign in, you say for each **parking product** whether it is a **guest permit** or a
+**resident permit**. Product names differ per municipality, so the integration pre-selects from
+common names (such as *Bezoeker* or *Bewoner*) and lets you correct it. Only guest permits get
+notifications, reminders and time limits; a resident permit that keeps your own car parked is left
+alone. Change it later in the integration's options.
 
 Each guest switch shows how its session was started (`started_by`: `manual` or `automatic`), whether
 it is guest parking (`guest_parking`) and when its limit stops it (`limit_end`). Events carry the same
@@ -108,7 +111,8 @@ Messages are up to you, through automations. Three blueprints come with the inte
 | [Long parking reminder](blueprints/automation/parkstart/long_parking_reminder.yaml) | Remind you when a guest has been parked for a while (10 hours by default), then every few hours (5), with optional quiet hours. |
 
 Import one under **Settings › Automations & scenes › Blueprints › Import blueprint** with its link
-on GitHub, then create an automation from it.
+on GitHub, then create an automation from it. Each blueprint has a language choice (English or
+Nederlands) for its messages.
 
 ### Actions
 
@@ -132,7 +136,7 @@ data:
 
 `parkstart_session_started`, `parkstart_session_ended`, `parkstart_schedule_failed` and
 `parkstart_limit_reached`, also available as device triggers in the automation editor. Session events
-carry `started_by` (`manual` or `automatic`), `source`, `guest` (false for subscriptions) and
+carry `started_by` (`manual` or `automatic`), `source`, `guest` (false for resident permits) and
 `limit_end`.
 
 ## How it works

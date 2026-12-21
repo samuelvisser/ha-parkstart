@@ -198,3 +198,15 @@ async def test_long_parking_reminder_quiet_hours(hass: HomeAssistant, freezer: A
     await hass.async_block_till_done()
     assert len(calls) == 1
     assert "14 hours" in calls[0].data["message"]
+
+
+@pytest.mark.usefixtures("blueprints")
+async def test_parking_notifications_in_dutch(hass: HomeAssistant) -> None:
+    calls = async_mock_service(hass, "notify", "phone")
+    await _automation(
+        hass, "parking_notifications", {"notify_services": ["notify.phone"], "language": "nl"}
+    )
+    hass.bus.async_fire("parkstart_session_ended", _session())
+    await hass.async_block_till_done()
+    assert calls[0].data["title"] == "Parkeren"
+    assert calls[0].data["message"] == "Parkeren voor Visitor A (XX000X) is gestopt."

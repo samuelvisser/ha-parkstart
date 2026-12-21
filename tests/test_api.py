@@ -134,3 +134,13 @@ async def test_balance(client: ParkStartClient) -> None:
     permit = (await client.async_get_permits())[0]
     balance = await client.async_get_balance(permit)
     assert balance.amount == 12.5
+
+
+def test_captcha_required() -> None:
+    from custom_components.parkstart.api import captcha_required
+
+    widget = '<div class="g-recaptcha"></div><script src="recaptcha/api.js"></script>'
+    assert not captcha_required(widget + '<input name="ShowCaptcha" type="hidden" value="False">')
+    assert captcha_required(widget + '<input name="ShowCaptcha" type="hidden" value="True">')
+    assert captcha_required("<input type='hidden' value='True' name='ShowCaptcha' />")
+    assert not captcha_required('<input name="Other" value="True">')

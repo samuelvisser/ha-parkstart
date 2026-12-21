@@ -2,7 +2,7 @@ blueprint:
   name: ParkStart - parking notifications
   description: >-
     Push a notification when guest parking starts, ends, or a scheduled visit
-    could not start. Subscriptions, such as your own car, are left out unless
+    could not start. Resident permits, such as your own car, are left out unless
     you include them.
   domain: automation
   source_url: https://github.com/samuelvisser/ha-parkstart/blob/main/blueprints/automation/parkstart/parking_notifications.yaml
@@ -40,9 +40,19 @@ blueprint:
               value: manual
             - label: Automatically (schedule or arrival)
               value: automatic
-    include_subscriptions:
-      name: Include subscriptions
-      description: Also notify about sessions that are not guest parking.
+    language:
+      name: Language / Taal
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Nederlands
+              value: nl
+    include_resident:
+      name: Include resident permits
+      description: Also notify about sessions on resident permits.
       default: false
       selector:
         boolean: {}
@@ -62,9 +72,11 @@ triggers:
 
 variables:
   services: !input notify_services
+  language: !input language
   events: !input events
   started_by: !input started_by
-  include_subscriptions: !input include_subscriptions
+  include_resident: !input include_resident
+  nl: "{{ language == 'nl' }}"
   data: "{{ trigger.event.data }}"
   name: "{{ data.name | default(data.license_plate, true) | default('?', true) }}"
   plate: "{{ data.license_plate | default('') }}"
@@ -72,15 +84,16 @@ variables:
     {% set e = as_datetime(data.end) if data.end is defined and data.end else none %}
     {{ as_local(e).strftime('%H:%M' if as_local(e).date() == now().date() else '%d-%m %H:%M') if e else '' }}
   message: >-
-    {% if trigger.id == 'started' %}Parking started for {{ name }} ({{ plate }}) until {{ end }}.
-    {% elif trigger.id == 'ended' %}Parking for {{ name }} ({{ plate }}) has ended.
+    {% if trigger.id == 'started' %}{{ 'Parkeren gestart voor' if nl else 'Parking started for' }} {{ name }} ({{ plate }}) {{ 'tot' if nl else 'until' }} {{ end }}.
+    {% elif trigger.id == 'ended' %}{{ 'Parkeren voor' if nl else 'Parking for' }} {{ name }} ({{ plate }}) {{ 'is gestopt' if nl else 'has ended' }}.
+    {% elif nl %}Parkeren voor {{ name }} kon niet starten: {{ data.reason | default('onbekend') }}. Start het in de ParkStart-app.
     {% else %}Parking for {{ name }} could not start: {{ data.reason | default('unknown') }}. Start it in the ParkStart app.{% endif %}
 
 conditions:
   - condition: template
     value_template: "{{ trigger.id in events }}"
   - condition: template
-    value_template: "{{ include_subscriptions or data.guest is not defined or data.guest }}"
+    value_template: "{{ include_resident or data.guest is not defined or data.guest }}"
   - condition: template
     value_template: >-
       {{ trigger.id == 'failed' or data.started_by is not defined or data.started_by in started_by }}
@@ -92,7 +105,7 @@ actions:
         - action: "{{ repeat.item }}"
           continue_on_error: true
           data:
-            title: Parking
+            title: "{{ 'Parkeren' if nl else 'Parking' }}"
             message: "{{ message }}"
             data:
               group: parkstart

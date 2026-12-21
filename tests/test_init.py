@@ -43,8 +43,13 @@ async def test_config_flow(hass: HomeAssistant, portal: TestServer) -> None:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_PORTAL: "x", CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
         )
+        assert result["step_id"] == "products"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"Bezoeker bewoner (Sector 1 (Example)) · 10001": "guest"}
+        )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_PORTAL_URL] == url
+    assert result["options"] == {"permit_types": {"10001": "guest"}}
 
 
 async def test_guest_switches(
@@ -167,7 +172,9 @@ async def test_subscription_is_left_alone(
     from pytest_homeassistant_custom_component.common import async_capture_events
 
     started = async_capture_events(hass, "parkstart_session_started")
-    # The resident's own car: parked for months, planned for a year.
+    # An unknown product name: a session planned for a year is a resident's car.
+    portal_state.permit_product = "Parkeervergunning"
+    await entry.runtime_data.async_refresh()
     _portal_session(portal_state, timedelta(days=60), timedelta(days=300), plate="ZZ999Z")
     coordinator = entry.runtime_data
     await coordinator.async_refresh()
@@ -178,14 +185,14 @@ async def test_subscription_is_left_alone(
     assert started[0].data["limit_end"] is None
 
 
-async def test_guest_permits_option(
+async def test_permit_types_option(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:
     session_id = _portal_session(portal_state, timedelta(hours=3), timedelta(hours=2))
-    await _reload_with(hass, entry, guest_permits=["424242"], max_manual_hours=2)
+    await _reload_with(hass, entry, permit_types={"10001": "resident"}, max_manual_hours=2)
     await entry.runtime_data._async_enforce_limits()
     assert portal_state.stops == []
-    await _reload_with(hass, entry, guest_permits=["10001"])
+    await _reload_with(hass, entry, permit_types={"10001": "guest"})
     await entry.runtime_data._async_enforce_limits()
     assert portal_state.stops == [session_id]
 
@@ -193,9 +200,6 @@ async def test_guest_permits_option(
 async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
-    schema = result["data_schema"].schema
-    permits = next(v for k, v in schema.items() if k == "guest_permits")
-    assert permits.config["options"][0]["value"] == "10001"
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {
@@ -203,11 +207,60 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
             "default_duration": 4,
             "max_manual_hours": 168,
             "max_automatic_hours": 24,
-            "guest_permits": ["10001"],
             "lookahead_days": 60,
             "scan_interval": 5,
         },
     )
+    assert result["step_id"] == "products"
+    product = next(iter(result["data_schema"].schema))
+    assert str(product).endswith("· 10001")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {str(product): "resident"}
+    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["max_automatic_hours"] == 24
+    assert entry.options["permit_types"] == {"10001": "resident"}
+
+
+async def test_diagnostics_hide_personal_fields(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    from custom_components.parkstart.diagnostics import async_get_config_entry_diagnostics
+
+    _portal_session(portal_state, timedelta(hours=1), timedelta(hours=1))
+    await entry.runtime_data.async_refresh()
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    session = result["portal_sessions"][0]
+    assert session["lp"] == "**REDACTED**"
+    assert session["lpDescription"] == "**REDACTED**"
+    assert session["isActive"] is True
+    assert result["portal_permits"][0]["permitProduct"] == "Bezoeker bewoner"
+    assert result["portal_permits"][0]["customerId"] == "**REDACTED**"
+    assert "XX000X" not in str(result)
+
+
+def test_guess_permit_type() -> None:
+    from custom_components.parkstart.api import Permit
+    from custom_components.parkstart.coordinator import guess_permit_type
+
+    def permit(product: str) -> Permit:
+        return Permit(1, 0, product, "", "", "", True, None)
+
+    assert guess_permit_type(permit("Bezoeker bewoner")) == "guest"
+    assert guess_permit_type(permit("Bezoekersvergunning")) == "guest"
+    assert guess_permit_type(permit("Visitor permit")) == "guest"
+    assert guess_permit_type(permit("Bewoner 1e")) == "resident"
+    assert guess_permit_type(permit("Resident permit")) == "resident"
+    assert guess_permit_type(permit("Mantelzorg")) is None
+    assert guess_permit_type(permit("Mantelzorg"), long_running=True) == "resident"
+
+
+async def test_resident_permit_by_name(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    portal_state.permit_product = "Bewoner 1e"
+    _portal_session(portal_state, timedelta(hours=3), timedelta(hours=2))
+    await _reload_with(hass, entry, max_manual_hours=2)
+    assert portal_state.stops == []
+    assert hass.states.get("switch.parking_visitor_a").attributes["guest_parking"] is False

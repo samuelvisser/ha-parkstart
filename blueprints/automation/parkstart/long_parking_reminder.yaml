@@ -34,6 +34,16 @@ blueprint:
           max: 168
           step: 0.5
           unit_of_measurement: h
+    language:
+      name: Language / Taal
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Nederlands
+              value: nl
     use_quiet_hours:
       name: Use quiet hours
       default: false
@@ -62,6 +72,8 @@ triggers:
 
 variables:
   services: !input notify_services
+  language: !input language
+  nl: "{{ language == 'nl' }}"
   after_hours: !input after_hours
   repeat_hours: !input repeat_hours
   after_min: "{{ ((after_hours | float) * 60) | int }}"
@@ -88,7 +100,7 @@ variables:
           {% set end = as_local(as_datetime(state_attr(e, 'session_end'))) %}
           {% set ns.cars = ns.cars + [
                state_attr(e, 'friendly_name') ~ ' (' ~ state_attr(e, 'license_plate') ~ '): '
-               ~ (m // 60) ~ ' hours, until '
+               ~ (m // 60) ~ (' uur, tot ' if nl else ' hours, until ')
                ~ end.strftime('%H:%M' if end.date() == now().date() else '%d-%m %H:%M')] %}
         {% endif %}
       {% endif %}
@@ -109,7 +121,7 @@ actions:
         - action: "{{ repeat.item }}"
           continue_on_error: true
           data:
-            title: Still parked
+            title: "{{ 'Nog steeds geparkeerd' if nl else 'Still parked' }}"
             message: "{{ due | join('\n') }}"
             data:
               group: parkstart

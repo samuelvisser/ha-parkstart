@@ -15,6 +15,16 @@ blueprint:
           options: []
           multiple: true
           custom_value: true
+    language:
+      name: Language / Taal
+      default: en
+      selector:
+        select:
+          options:
+            - label: English
+              value: en
+            - label: Nederlands
+              value: nl
     repeat_minutes:
       name: Repeat every
       default: 10
@@ -34,14 +44,21 @@ triggers:
 variables:
   services: !input notify_services
   repeat_minutes: !input repeat_minutes
+  language: !input language
+  nl: "{{ language == 'nl' }}"
   data: "{{ trigger.event.data }}"
   tag: "parkstart_limit_{{ data.session_id }}"
   ack: "PARKSTART_ACK_{{ data.session_id }}_{{ as_timestamp(now()) | int }}"
   message: >-
-    Parking for {{ data.name | default(data.license_plate, true) }} ({{ data.license_plate }})
-    was stopped after {{ data.limit_hours | round(1) }} hours, the limit for
+    {% set name = data.name | default(data.license_plate, true) %}
+    {% if nl %}Parkeren voor {{ name }} ({{ data.license_plate }}) is gestopt na
+    {{ data.limit_hours | round(1) }} uur, de limiet voor
+    {{ 'automatisch' if data.started_by == 'automatic' else 'handmatig' }} parkeren.
+    Start het opnieuw als de auto er nog staat.
+    {% else %}Parking for {{ name }} ({{ data.license_plate }}) was stopped after
+    {{ data.limit_hours | round(1) }} hours, the limit for
     {{ 'automatic' if data.started_by == 'automatic' else 'manual' }} parking.
-    Start it again if the car is still there.
+    Start it again if the car is still there.{% endif %}
 
 actions:
   - repeat:
@@ -52,7 +69,7 @@ actions:
               - action: "{{ repeat.item }}"
                 continue_on_error: true
                 data:
-                  title: Parking stopped
+                  title: "{{ 'Parkeren gestopt' if nl else 'Parking stopped' }}"
                   message: "{{ message }}"
                   data:
                     tag: "{{ tag }}"
@@ -68,7 +85,7 @@ actions:
                     channel: alarm_stream
                     actions:
                       - action: "{{ ack }}"
-                        title: Got it
+                        title: "{{ 'Begrepen' if nl else 'Got it' }}"
         - wait_for_trigger:
             - trigger: event
               event_type: mobile_app_notification_action

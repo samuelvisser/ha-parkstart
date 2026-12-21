@@ -18,24 +18,30 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
-    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 from homeassistant.util import slugify
 
-from .api import ParkStartAuthError, ParkStartCaptchaError, ParkStartClient, ParkStartError
+from .api import (
+    ParkStartAuthError,
+    ParkStartCaptchaError,
+    ParkStartClient,
+    ParkStartError,
+    Permit,
+)
 from .const import (
     CONF_CALENDARS,
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
-    CONF_GUEST_PERMITS,
     CONF_LOOKAHEAD_DAYS,
     CONF_MAX_AUTOMATIC_HOURS,
     CONF_MAX_MANUAL_HOURS,
+    CONF_PERMIT_TYPES,
     CONF_PORTAL,
     CONF_PORTAL_URL,
     CONF_SCAN_INTERVAL,
@@ -47,10 +53,49 @@ from .const import (
     DEFAULT_MAX_MANUAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
+    PERMIT_TYPE_GUEST,
+    PERMIT_TYPES,
     PORTAL_URL_TEMPLATE,
 )
+from .coordinator import SUBSCRIPTION_SPAN, guess_permit_type
 
 DEFAULT_TITLE = "Parking"
+
+
+def product_label(permit: Permit) -> str:
+    """How a parking product is named in the forms, such as
+    "Bezoeker bewoner (Sector 1) · 1234"."""
+    return f"{permit.title} · {permit.permit_id}"
+
+
+def products_schema(
+    permits: list[Permit], types: dict[str, str]
+) -> tuple[vol.Schema, dict[str, str]]:
+    """One guest/resident choice per parking product. Product names differ per
+    municipality, so the field is named after the product itself. Returns the
+    schema and which field belongs to which permit id."""
+    fields: dict[Any, Any] = {}
+    keys: dict[str, str] = {}
+    for permit in permits:
+        label = product_label(permit)
+        keys[label] = str(permit.permit_id)
+        fields[vol.Required(label, default=types.get(str(permit.permit_id), PERMIT_TYPE_GUEST))] = (
+            SelectSelector(
+                SelectSelectorConfig(
+                    options=PERMIT_TYPES,
+                    translation_key="permit_type",
+                    mode=SelectSelectorMode.LIST,
+                )
+            )
+        )
+    return vol.Schema(fields), keys
+
+
+def guessed_types(permits: list[Permit], long_running: set[int]) -> dict[str, str]:
+    return {
+        str(p.permit_id): guess_permit_type(p, p.permit_id in long_running) or PERMIT_TYPE_GUEST
+        for p in permits
+    }
 
 
 def _hours(*, max_hours: float, minimum: float = 1) -> NumberSelector:
@@ -84,24 +129,37 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    async def _async_check(self, url: str, email: str, password: str) -> tuple[int, dict[str, str]]:
-        """Log in once and count the permits. Returns (permits, errors)."""
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+        self._permits: list[Permit] = []
+        self._own: set[int] = set()
+
+    async def _async_check(
+        self, url: str, email: str, password: str
+    ) -> tuple[list[Permit], set[int], dict[str, str]]:
+        """Log in once and read the permits. Returns the permits, the ones that
+        look like subscriptions (a session planned for over a month) and errors."""
         session = async_create_clientsession(self.hass, cookie_jar=CookieJar(unsafe=True))
         client = ParkStartClient(session, url, email, password)
         try:
             await client.async_login()
             permits = await client.async_get_permits()
+            try:
+                sessions = await client.async_get_sessions()
+            except ParkStartError:
+                sessions = []
         except ParkStartCaptchaError:
-            return 0, {"base": "captcha"}
+            return [], set(), {"base": "captcha"}
         except ParkStartAuthError:
-            return 0, {"base": "invalid_auth"}
+            return [], set(), {"base": "invalid_auth"}
         except ParkStartError:
-            return 0, {"base": "cannot_connect"}
+            return [], set(), {"base": "cannot_connect"}
         finally:
             await session.close()
         if not permits:
-            return 0, {"base": "no_permits"}
-        return len(permits), {}
+            return [], set(), {"base": "no_permits"}
+        own = {s.permit_id for s in sessions if s.end - s.start > SUBSCRIPTION_SPAN}
+        return permits, own, {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -114,16 +172,18 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
                 email = user_input[CONF_EMAIL].strip()
                 await self.async_set_unique_id(f"{urlparse(url).hostname}_{email.lower()}")
                 self._abort_if_unique_id_configured()
-                _, errors = await self._async_check(url, email, user_input[CONF_PASSWORD])
+                permits, own, errors = await self._async_check(
+                    url, email, user_input[CONF_PASSWORD]
+                )
                 if not errors:
-                    return self.async_create_entry(
-                        title=DEFAULT_TITLE,
-                        data={
-                            CONF_PORTAL_URL: url,
-                            CONF_EMAIL: email,
-                            CONF_PASSWORD: user_input[CONF_PASSWORD],
-                        },
-                    )
+                    self._data = {
+                        CONF_PORTAL_URL: url,
+                        CONF_EMAIL: email,
+                        CONF_PASSWORD: user_input[CONF_PASSWORD],
+                    }
+                    self._permits = permits
+                    self._own = own
+                    return await self.async_step_products()
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
@@ -146,6 +206,21 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
             description_placeholders={"example_url": PORTAL_URL_TEMPLATE.format(slug="gouda")},
             errors=errors,
         )
+
+    async def async_step_products(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask what each parking product is: a guest permit or a resident permit."""
+        schema, keys = products_schema(self._permits, guessed_types(self._permits, self._own))
+        if user_input is not None:
+            return self.async_create_entry(
+                title=DEFAULT_TITLE,
+                data=self._data,
+                options={
+                    CONF_PERMIT_TYPES: {keys[k]: v for k, v in user_input.items() if k in keys}
+                },
+            )
+        return self.async_show_form(step_id="products", data_schema=schema)
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
         return await self.async_step_reauth_confirm()
@@ -185,16 +260,21 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
 class ParkStartOptionsFlow(OptionsFlow):
     """Change how parking starts and which calendars hold the schedules."""
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        if user_input is not None:
-            return self.async_create_entry(data=user_input)
-        options = self.config_entry.options
+    def __init__(self) -> None:
+        self._options: dict[str, Any] = {}
+
+    def _permits(self) -> list[Permit]:
         coordinator = getattr(self.config_entry, "runtime_data", None)
         data = getattr(coordinator, "data", None)
-        permits = [
-            SelectOptionDict(value=str(permit.permit_id), label=permit.title)
-            for permit in (data.permits.values() if data else [])
-        ]
+        return list(data.permits.values()) if data else []
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        if user_input is not None:
+            self._options = {**self.config_entry.options, **user_input}
+            if self._permits():
+                return await self.async_step_products()
+            return self.async_create_entry(data=self._options)
+        options = self.config_entry.options
         schema = vol.Schema(
             {
                 vol.Required(
@@ -226,9 +306,6 @@ class ParkStartOptionsFlow(OptionsFlow):
                     default=options.get(CONF_MAX_AUTOMATIC_HOURS, DEFAULT_MAX_AUTOMATIC_HOURS),
                 ): _hours(max_hours=24 * 31),
                 vol.Optional(
-                    CONF_GUEST_PERMITS, default=options.get(CONF_GUEST_PERMITS, [])
-                ): SelectSelector(SelectSelectorConfig(options=permits, multiple=True)),
-                vol.Optional(
                     CONF_CALENDARS, default=options.get(CONF_CALENDARS, [])
                 ): EntitySelector(EntitySelectorConfig(domain="calendar", multiple=True)),
                 vol.Required(
@@ -254,3 +331,18 @@ class ParkStartOptionsFlow(OptionsFlow):
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema)
+
+    async def async_step_products(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """What each parking product is: a guest permit or a resident permit."""
+        permits = self._permits()
+        current = {
+            **guessed_types(permits, set()),
+            **(self.config_entry.options.get(CONF_PERMIT_TYPES) or {}),
+        }
+        schema, keys = products_schema(permits, current)
+        if user_input is not None:
+            types = {keys[k]: v for k, v in user_input.items() if k in keys}
+            return self.async_create_entry(data={**self._options, CONF_PERMIT_TYPES: types})
+        return self.async_show_form(step_id="products", data_schema=schema)

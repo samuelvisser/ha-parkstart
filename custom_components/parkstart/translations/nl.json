@@ -19,6 +19,10 @@
         "data": {
           "password": "Wachtwoord"
         }
+      },
+      "products": {
+        "title": "Parkeerproducten",
+        "description": "Geef per parkeerproduct aan wat het is. Bezoekersvergunningen krijgen meldingen, herinneringen en tijdslimieten. Bewonersvergunningen, zoals die waarmee je eigen auto geparkeerd staat, nooit."
       }
     },
     "error": {
@@ -42,7 +46,6 @@
           "default_duration": "Duur",
           "max_manual_hours": "Langste handmatige parkeertijd",
           "max_automatic_hours": "Langste automatische parkeertijd",
-          "guest_permits": "Bezoekersvergunningen",
           "calendars": "Agenda's met schema's",
           "lookahead_days": "Vooruitkijken in agenda's",
           "scan_interval": "Bijwerkinterval"
@@ -51,10 +54,13 @@
           "default_end": "Tot het einde van de dag, of de duur hieronder.",
           "max_manual_hours": "Met de hand gestart parkeren (een schakelaar, het dashboard, een actie, de app of website) stopt na deze tijd.",
           "max_automatic_hours": "Parkeren gestart door een schema of een telefoon die thuiskomt stopt na deze tijd.",
-          "guest_permits": "Limieten gelden alleen voor deze vergunningen. Laat leeg voor alle sessies behalve die langer dan een maand gepland staan (abonnementen, zoals je eigen auto).",
           "calendars": "Elke afspraak in deze agenda's is een bezoek: de titel is de naam van een gast zoals in ParkStart opgeslagen, of een kenteken. Parkeren start bij het begin van het bezoek en stopt aan het einde.",
           "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema."
         }
+      },
+      "products": {
+        "title": "Parkeerproducten",
+        "description": "Geef per parkeerproduct aan wat het is. Bezoekersvergunningen krijgen meldingen, herinneringen en tijdslimieten. Bewonersvergunningen, zoals die waarmee je eigen auto geparkeerd staat, nooit."
       }
     }
   },
@@ -63,6 +69,12 @@
       "options": {
         "end_of_day": "Tot het einde van de dag",
         "duration": "Een vaste duur"
+      }
+    },
+    "permit_type": {
+      "options": {
+        "guest": "Bezoekersvergunning",
+        "resident": "Bewonersvergunning"
       }
     }
   },

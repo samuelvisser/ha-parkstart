@@ -18,7 +18,9 @@ LOGIN_PAGE = f"""<html><body>
 <input name="__RequestVerificationToken" type="hidden" value="{TOKEN}">
 <input name="Email"><input name="Password" type="password">
 <input name="ShowCaptcha" type="hidden" value="{{captcha}}">
-</form></body></html>"""
+<div class="g-recaptcha" data-sitekey="x" style="display:none"></div>
+</form>
+<script src="https://www.google.com/recaptcha/api.js"></script></body></html>"""
 
 PERMIT = {
     "id": 10001,
@@ -60,6 +62,7 @@ class PortalState:
     has_lp_management: bool = True
     start_answer: dict[str, Any] = field(default_factory=lambda: {"successful": True})
     next_session_id: int = 3000001
+    permit_product: str = "Bezoeker bewoner"
 
 
 def _session_from_start(state: PortalState, body: dict[str, Any]) -> dict[str, Any]:
@@ -129,7 +132,9 @@ def make_app(state: PortalState) -> web.Application:
     async def plan_session(request: web.Request) -> web.Response:
         if not _logged_in(request):
             raise web.HTTPFound("/")
-        model = json.dumps({"permitList": [PERMIT], "addItem": ADD_ITEM})
+        model = json.dumps(
+            {"permitList": [{**PERMIT, "permitProduct": state.permit_product}], "addItem": ADD_ITEM}
+        )
         escaped = model.replace("\\", "\\\\").replace('"', '\\"')
         return web.Response(
             text=f"<script>planSession.init('{escaped}');</script>",
