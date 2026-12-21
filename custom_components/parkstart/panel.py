@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +52,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
     now = dt_util.utcnow()
     bridge = homekit.bridge(hass, entry.options.get(CONF_HOMEKIT_BRIDGE))
     guests = []
-    for plate in sorted(data.all_plates(), key=lambda p: p.name.casefold()):
+    for plate in sorted(data.all_plates(), key=lambda p: _guest_order(coordinator, p, now)):
         running = coordinator.running_session(plate.plate, plate.permit_id)
         settings = coordinator.guests.get(plate.plate) if coordinator.guests else GuestSettings()
         guests.append(
@@ -133,6 +134,20 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
         "homekit_bridge": bridge.title if bridge else None,
         "last_update_success": coordinator.last_update_success,
     }
+
+
+def _guest_order(coordinator: ParkStartCoordinator, plate: Plate, now: datetime) -> tuple[int, str]:
+    """Parked cars first (or about to be), then cars with parking planned, then the rest;
+    by name within each group."""
+    if coordinator.running_session(plate.plate, plate.permit_id) or coordinator.pending_start(
+        plate.plate
+    ):
+        group = 0
+    elif any(s.start > now for s in coordinator.sessions_for(plate.plate, plate.permit_id)):
+        group = 1
+    else:
+        group = 2
+    return group, plate.name.casefold()
 
 
 def _guest_entities(
