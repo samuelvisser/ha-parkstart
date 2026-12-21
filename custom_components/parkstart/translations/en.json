@@ -105,6 +105,9 @@
       },
       "parked_until": {
         "name": "Parked until"
+      },
+      "license_plate": {
+        "name": "License plate"
       }
     },
     "switch": {

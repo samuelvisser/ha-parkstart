@@ -105,6 +105,9 @@
       },
       "parked_until": {
         "name": "Geparkeerd tot"
+      },
+      "license_plate": {
+        "name": "Kenteken"
       }
     },
     "switch": {

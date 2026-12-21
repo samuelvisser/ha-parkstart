@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -307,9 +309,24 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                     self._save_kinds()
                 self.hass.bus.async_fire(EVENT_SESSION_ENDED, self._event_data(session, source))
 
+    def guest_ids(self, plate: str, permit_id: int | None) -> dict[str, str]:
+        """The guest's device id and switch entity id, for events: Home Assistant shows
+        an event with a device_id in that device's activity log."""
+        found = self.find_plate(plate, permit_id)
+        if found is None:
+            return {}
+        key = f"{self.config_entry.entry_id}_guest_{found.permit_id}_{found.plate}"
+        ids: dict[str, str] = {}
+        if device := dr.async_get(self.hass).async_get_device(identifiers={(DOMAIN, key)}):
+            ids["device_id"] = device.id
+        if entity_id := er.async_get(self.hass).async_get_entity_id("switch", DOMAIN, key):
+            ids["entity_id"] = entity_id
+        return ids
+
     def _event_data(self, session: ParkingSession, source: str) -> dict[str, object]:
         plate = self.find_plate(session.plate, session.permit_id)
         return {
+            **self.guest_ids(session.plate, session.permit_id),
             "config_entry_id": self.config_entry.entry_id,
             "session_id": session.session_id,
             "license_plate": session.plate,

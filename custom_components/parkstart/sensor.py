@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
@@ -37,23 +38,24 @@ async def async_setup_entry(
     )
     async_add_entities(entities)
 
-    # Each guest's device shows until when the guest's car is parked.
-    known: set[str] = set()
+    # Each guest's device gets one of each of these sensors.
+    known: dict[type[GuestSensor], set[str]] = {cls: set() for cls in GUEST_SENSORS}
 
     @callback
     def sync_guests() -> None:
         if coordinator.data is None:
             return
-        sync_dynamic_entities(
-            hass,
-            entry,
-            "sensor",
-            f"{entry.entry_id}_parked_until_",
-            lambda: (plate_key(p) for p in coordinator.data.all_plates()),
-            lambda key: ParkedUntilSensor(coordinator, key),
-            async_add_entities,
-            known,
-        )
+        for cls in GUEST_SENSORS:
+            sync_dynamic_entities(
+                hass,
+                entry,
+                "sensor",
+                f"{entry.entry_id}_{cls.key_name}_",
+                lambda: (plate_key(p) for p in coordinator.data.all_plates()),
+                lambda key, cls=cls: cls(coordinator, key),
+                async_add_entities,
+                known[cls],
+            )
 
     sync_guests()
     entry.async_on_unload(coordinator.async_add_listener(sync_guests))
@@ -156,19 +158,27 @@ class BalanceSensor(ParkStartEntity, SensorEntity):
         }
 
 
-class ParkedUntilSensor(GuestEntity, SensorEntity):
-    """When the guest's parking ends; unknown while the car isn't parked."""
+class GuestSensor(GuestEntity, SensorEntity):
+    """A sensor on a guest's device. key_name is its translation key and the middle of
+    its unique id; the entity id is the plate plus that name, never the guest's name."""
 
-    _attr_translation_key = "parked_until"
-    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    key_name: str
 
     def __init__(self, coordinator: ParkStartCoordinator, key: str) -> None:
         super().__init__(coordinator, key)
-        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_parked_until_{key}"
+        self._attr_translation_key = self.key_name
+        self._attr_unique_id = f"{coordinator.config_entry.entry_id}_{self.key_name}_{key}"
         if plate := self._plate:
             self.entity_id = guest_entity_id(
-                "sensor", coordinator.config_entry, plate, "parked until"
+                "sensor", coordinator.config_entry, plate, self.key_name.replace("_", " ")
             )
+
+
+class ParkedUntilSensor(GuestSensor):
+    """When the guest's parking ends; unknown while the car isn't parked."""
+
+    key_name = "parked_until"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
 
     @property
     def native_value(self) -> datetime | None:
@@ -177,3 +187,18 @@ class ParkedUntilSensor(GuestEntity, SensorEntity):
             return None
         running = self.coordinator.running_session(plate.plate, plate.permit_id)
         return running.end if running else None
+
+
+class LicensePlateSensor(GuestSensor):
+    """The guest's licence plate, in the device's Diagnostic section."""
+
+    key_name = "license_plate"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self) -> str | None:
+        plate = self._plate
+        return plate.plate if plate else None
+
+
+GUEST_SENSORS: tuple[type[GuestSensor], ...] = (ParkedUntilSensor, LicensePlateSensor)

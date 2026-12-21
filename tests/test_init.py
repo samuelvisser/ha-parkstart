@@ -351,6 +351,46 @@ async def test_guest_device_parked_until_and_triggers(
     }
 
 
+async def test_guest_device_plate_and_activity(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """The device shows the plate, and its events land in the device's activity."""
+    from homeassistant.const import EntityCategory
+    from homeassistant.core import Event
+    from homeassistant.helpers import entity_registry as er
+
+    from custom_components.parkstart.const import EVENT_SESSION_ENDED, EVENT_SESSION_STARTED
+    from custom_components.parkstart.logbook import async_describe_events
+
+    plate_entity = er.async_get(hass).async_get("sensor.parking_xx000x_license_plate")
+    assert plate_entity.entity_category is EntityCategory.DIAGNOSTIC
+    assert hass.states.get("sensor.parking_xx000x_license_plate").state == "XX000X"
+
+    switch = er.async_get(hass).async_get("switch.parking_xx000x")
+    ids = entry.runtime_data.guest_ids("XX000X", None)
+    assert ids == {"device_id": switch.device_id, "entity_id": "switch.parking_xx000x"}
+
+    describers = {}
+    async_describe_events(hass, lambda domain, event, fn: describers.__setitem__(event, fn))
+    started = describers[EVENT_SESSION_STARTED](
+        Event(
+            EVENT_SESSION_STARTED,
+            {
+                **ids,
+                "name": "Visitor A",
+                "end": "2030-01-01T15:00:00+00:00",
+                "started_by": "automatic",
+            },
+        )
+    )
+    assert started["name"] == "Visitor A"
+    assert started["entity_id"] == "switch.parking_xx000x"
+    assert started["message"].startswith("started parking until")
+    assert started["message"].endswith("(automatic)")
+    ended = describers[EVENT_SESSION_ENDED](Event(EVENT_SESSION_ENDED, {**ids, "cost": 1.5}))
+    assert ended["message"] == "stopped parking, cost 1.50"
+
+
 async def test_diagnostics_hide_personal_fields(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:

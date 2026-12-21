@@ -69,8 +69,11 @@ changing others is left alone, with a message.
 
 Each guest has a device of its own under the account's, with the licence plate as its model, so the
 plate shows in the device page and in HomeKit's accessory details. The device holds the guest's
-switch, a *Parked until* sensor, the *Next visit* switch of the guest's schedules, and device
-triggers (parking started, ended, failed, time limit) for that guest only. Guests are called after the
+switch, a *Parked until* sensor, a *License plate* sensor (under Diagnostic), the *Next visit* switch
+of the guest's schedules, and device triggers (parking started, ended, failed, time limit) for that
+guest only. The device's *Activity* lists the guest's parking sessions: when parking started and
+until when (and whether automatically), when it stopped and what it cost, a time limit that
+stopped it, and scheduled parking that could not start. Guests are called after the
 account and the guest, such as *Parking Visitor A*; an optional *Guest switch name* template in the
 options sets the whole name instead, such as `{{ name }} parking` (variables: `name`, `label`,
 `plate`, `account`). HomeKit, Google Home and voice assistants use that name too; the Home app may
