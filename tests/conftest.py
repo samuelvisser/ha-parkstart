@@ -12,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.parkstart.api import ParkStartClient
-from custom_components.parkstart.const import CONF_MAX_DURATION, CONF_PORTAL_URL, DOMAIN
+from custom_components.parkstart.const import CONF_PORTAL_URL, DOMAIN
 
 from .fake_portal import EMAIL, PASSWORD, PortalState, make_app
 
@@ -52,7 +52,7 @@ async def entry(hass: HomeAssistant, portal: TestServer) -> MockConfigEntry:
             CONF_EMAIL: EMAIL,
             CONF_PASSWORD: PASSWORD,
         },
-        options={CONF_MAX_DURATION: 24},
+        options={},
         unique_id="test",
     )
     entry.add_to_hass(hass)

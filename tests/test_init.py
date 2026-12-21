@@ -5,7 +5,6 @@ from __future__ import annotations
 from datetime import timedelta
 from unittest.mock import patch
 
-import pytest
 from aiohttp.test_utils import TestServer
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
@@ -111,34 +110,104 @@ async def test_add_and_remove_guest(
     assert hass.states.get("switch.parking_cleaner") is None
 
 
-async def test_max_duration(
+def _portal_session(
+    state: PortalState, start: timedelta, end: timedelta, plate: str = "XX000X"
+) -> int:
+    """Put a session in the portal that started `start` ago and ends `end` from now."""
+    from zoneinfo import ZoneInfo
+
+    now = dt_util.now(ZoneInfo("Europe/Amsterdam"))
+    state.next_session_id += 1
+    state.sessions.append(
+        {
+            "id": state.next_session_id,
+            "permitId": 10001,
+            "lp": plate,
+            "lpDescription": "",
+            "timeStartUtc": (now - start).strftime("%Y-%m-%dT%H:%M:%S"),
+            "timeEndUtc": (now + end).strftime("%Y-%m-%dT%H:%M:%S"),
+            "costMoney": 0.0,
+            "isActive": True,
+        }
+    )
+    return state.next_session_id
+
+
+async def _reload_with(hass: HomeAssistant, entry: MockConfigEntry, **options: object) -> None:
+    hass.config_entries.async_update_entry(entry, options={**entry.options, **options})
+    await hass.async_block_till_done()
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+
+
+async def test_limit_stops_parking(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:
-    from homeassistant.exceptions import HomeAssistantError
+    from pytest_homeassistant_custom_component.common import async_capture_events
 
-    with pytest.raises(HomeAssistantError, match="maximum"):
-        await hass.services.async_call(
-            DOMAIN,
-            "start_parking",
-            {"license_plate": "XX000X", "duration": {"hours": 30}},
-            blocking=True,
-        )
-    assert portal_state.starts == []
+    events = async_capture_events(hass, "parkstart_limit_reached")
+    session_id = _portal_session(portal_state, timedelta(hours=3), timedelta(hours=2))
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    state = hass.states.get("switch.parking_visitor_a")
+    assert state.attributes["started_by"] == "manual"
+    assert state.attributes["guest_parking"] is True
+    assert state.attributes["limit_end"] is not None
+    # Lowering the limit below the session's age stops it right away.
+    await _reload_with(hass, entry, max_manual_hours=2)
+    assert portal_state.stops == [session_id]
+    assert events[0].data["started_by"] == "manual"
+    assert events[0].data["limit_hours"] == 2
+    assert events[0].data["guest"] is True
 
 
-async def test_notifications(
+async def test_subscription_is_left_alone(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant_custom_component.common import async_capture_events
 
-    calls = async_mock_service(hass, "notify", "mobile_app_phone")
-    hass.config_entries.async_update_entry(
-        entry, options={**entry.options, "notify_services": ["notify.mobile_app_phone"]}
-    )
+    started = async_capture_events(hass, "parkstart_session_started")
+    # The resident's own car: parked for months, planned for a year.
+    _portal_session(portal_state, timedelta(days=60), timedelta(days=300), plate="ZZ999Z")
+    coordinator = entry.runtime_data
+    await coordinator.async_refresh()
+    await coordinator._async_enforce_limits()
     await hass.async_block_till_done()
-    await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a"}, blocking=True
+    assert portal_state.stops == []
+    assert started[0].data["guest"] is False
+    assert started[0].data["limit_end"] is None
+
+
+async def test_guest_permits_option(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    session_id = _portal_session(portal_state, timedelta(hours=3), timedelta(hours=2))
+    await _reload_with(hass, entry, guest_permits=["424242"], max_manual_hours=2)
+    await entry.runtime_data._async_enforce_limits()
+    assert portal_state.stops == []
+    await _reload_with(hass, entry, guest_permits=["10001"])
+    await entry.runtime_data._async_enforce_limits()
+    assert portal_state.stops == [session_id]
+
+
+async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    schema = result["data_schema"].schema
+    permits = next(v for k, v in schema.items() if k == "guest_permits")
+    assert permits.config["options"][0]["value"] == "10001"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "default_end": "end_of_day",
+            "default_duration": 4,
+            "max_manual_hours": 168,
+            "max_automatic_hours": 24,
+            "guest_permits": ["10001"],
+            "lookahead_days": 60,
+            "scan_interval": 5,
+        },
     )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert len(calls) == 1
-    assert calls[0].data["message"].startswith("Parking started for Visitor A (XX000X)")
+    assert entry.options["max_automatic_hours"] == 24

@@ -7,7 +7,7 @@ Never forget to register a visitor's car again: park guests from Home Assistant,
 HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone arrives.
 
 > **Starting parking costs money**, just like starting it in the ParkStart app. The integration never
-> repeats a start it is unsure about, and refuses sessions longer than a maximum you set.
+> repeats a start it is unsure about, and stops sessions that run longer than a limit you set.
 
 ## Features
 
@@ -23,9 +23,14 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
 - **Arrival.** Give a guest one or more arrival devices, such as their phones as your router sees
   them. Parking starts when the first comes home and stops once all have been away for a while.
 - **ParkStart page in the sidebar** to manage guests, schedules and arrival devices.
-- **Push notifications** to the phones you pick when parking starts, ends or can't start.
+- **Time limits.** Parking started by hand and parking started automatically each have a longest
+  time (a week and a day by default); a session past its limit is stopped. Subscriptions, such as
+  your own car's permanent session, are never limited.
+- **Blueprints** for push notifications, a repeating critical alert when a limit stopped parking,
+  and long-parking reminders with quiet hours.
 - **Sensors** for the permit balance, this month's parking cost and the number of parked cars.
-- **Triggers** for automations: *parking started*, *parking ended* and *scheduled parking could not start*.
+- **Triggers** for automations: *parking started*, *parking ended*, *scheduled parking could not start*,
+  and *parking stopped by its time limit*.
 - Made for any municipality on ParkStart; in English and Dutch.
 
 ## Installation
@@ -63,7 +68,7 @@ Any event in a schedule calendar counts: its **title** is the guest's name as sa
 licence plate. A plate in the description works too, also for cars that are not saved.
 
 If parking for a visit cannot start, you get a notification in Home Assistant and the trigger
-*scheduled parking could not start* fires, so you can send it to your phone.
+*scheduled parking could not start* fires; the notifications blueprint can send it to your phone.
 
 ### Arrival
 
@@ -76,6 +81,34 @@ an arrival.
 
 Phones use a private Wi-Fi address per network. Ask your guest to keep it fixed for your network
 (iPhone: Settings › Wi-Fi › ⓘ › Private Wi-Fi Address › Fixed).
+
+### Time limits
+
+In the integration's options, **Longest manual parking** (default a week) and **Longest automatic
+parking** (default 24 hours) set how long a session may last. Manual means started by hand: a
+switch, the ParkStart page, an action, the app or the website. Automatic means a schedule or an
+arriving phone. A session past its limit is stopped and `parkstart_limit_reached` fires.
+
+**Guest permits** says which permits are guest parking. Left empty, every session counts except ones
+planned for longer than a month, which are taken to be subscriptions (such as your own car) and are
+never limited.
+
+Each guest switch shows how its session was started (`started_by`: `manual` or `automatic`), whether
+it is guest parking (`guest_parking`) and when its limit stops it (`limit_end`). Events carry the same
+fields, so automations can treat manual and automatic parking differently.
+
+### Blueprints: notifications, alerts and reminders
+
+Messages are up to you, through automations. Three blueprints come with the integration:
+
+| Blueprint | What it does |
+| --- | --- |
+| [Parking notifications](blueprints/automation/parkstart/parking_notifications.yaml) | Notify when guest parking starts, ends or a visit can't start, optionally only for manual or automatic parking. |
+| [Time limit alert](blueprints/automation/parkstart/limit_alert.yaml) | A critical alert when a limit stopped parking, repeated until someone taps *Got it*, then cleared on every phone. |
+| [Long parking reminder](blueprints/automation/parkstart/long_parking_reminder.yaml) | Remind you when a guest has been parked for a while (10 hours by default), then every few hours (5), with optional quiet hours. |
+
+Import one under **Settings › Automations & scenes › Blueprints › Import blueprint** with its link
+on GitHub, then create an automation from it.
 
 ### Actions
 
@@ -97,8 +130,10 @@ data:
 
 ### Events
 
-`parkstart_session_started`, `parkstart_session_ended` and `parkstart_schedule_failed`, also available
-as device triggers in the automation editor.
+`parkstart_session_started`, `parkstart_session_ended`, `parkstart_schedule_failed` and
+`parkstart_limit_reached`, also available as device triggers in the automation editor. Session events
+carry `started_by` (`manual` or `automatic`), `source`, `guest` (false for subscriptions) and
+`limit_end`.
 
 ## How it works
 

@@ -1,0 +1,89 @@
+blueprint:
+  name: ParkStart - time limit alert
+  description: >-
+    When a session limit stopped parking, send a critical alert to every phone.
+    It breaks through Do Not Disturb and repeats until someone taps "Got it";
+    then it is cleared on all phones. Works with the Home Assistant Companion app.
+  domain: automation
+  source_url: https://github.com/samuelvisser/ha-parkstart/blob/main/blueprints/automation/parkstart/limit_alert.yaml
+  input:
+    notify_services:
+      name: Notify
+      description: Companion app notify actions, for example notify.mobile_app_my_phone.
+      selector:
+        select:
+          options: []
+          multiple: true
+          custom_value: true
+    repeat_minutes:
+      name: Repeat every
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 120
+          unit_of_measurement: min
+
+mode: parallel
+max: 20
+
+triggers:
+  - trigger: event
+    event_type: parkstart_limit_reached
+
+variables:
+  services: !input notify_services
+  repeat_minutes: !input repeat_minutes
+  data: "{{ trigger.event.data }}"
+  tag: "parkstart_limit_{{ data.session_id }}"
+  ack: "PARKSTART_ACK_{{ data.session_id }}_{{ as_timestamp(now()) | int }}"
+  message: >-
+    Parking for {{ data.name | default(data.license_plate, true) }} ({{ data.license_plate }})
+    was stopped after {{ data.limit_hours | round(1) }} hours, the limit for
+    {{ 'automatic' if data.started_by == 'automatic' else 'manual' }} parking.
+    Start it again if the car is still there.
+
+actions:
+  - repeat:
+      sequence:
+        - repeat:
+            for_each: "{{ services }}"
+            sequence:
+              - action: "{{ repeat.item }}"
+                continue_on_error: true
+                data:
+                  title: Parking stopped
+                  message: "{{ message }}"
+                  data:
+                    tag: "{{ tag }}"
+                    group: parkstart
+                    push:
+                      interruption-level: critical
+                      sound:
+                        name: default
+                        critical: 1
+                        volume: 1.0
+                    ttl: 0
+                    priority: high
+                    channel: alarm_stream
+                    actions:
+                      - action: "{{ ack }}"
+                        title: Got it
+        - wait_for_trigger:
+            - trigger: event
+              event_type: mobile_app_notification_action
+              event_data:
+                action: "{{ ack }}"
+          timeout:
+            minutes: "{{ repeat_minutes }}"
+          continue_on_timeout: true
+      until: "{{ wait.trigger is not none }}"
+  - repeat:
+      for_each: "{{ services }}"
+      sequence:
+        - action: "{{ repeat.item }}"
+          continue_on_error: true
+          data:
+            message: clear_notification
+            data:
+              tag: "{{ tag }}"

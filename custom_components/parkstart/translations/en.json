@@ -40,20 +40,20 @@
         "data": {
           "default_end": "Parking started from a switch lasts",
           "default_duration": "Duration",
-          "max_duration": "Maximum parking time",
+          "max_manual_hours": "Longest manual parking",
+          "max_automatic_hours": "Longest automatic parking",
+          "guest_permits": "Guest permits",
           "calendars": "Schedule calendars",
           "lookahead_days": "Look ahead in calendars",
-          "scan_interval": "Update interval",
-          "notify_services": "Notify",
-          "notify_events": "Notify about"
+          "scan_interval": "Update interval"
         },
         "data_description": {
           "default_end": "Until the end of the day, or for the duration below.",
-          "max_duration": "Starting parking for longer than this is refused, so a typo can't cost much.",
+          "max_manual_hours": "Parking started by hand (a switch, the dashboard, an action, the app or website) is stopped after this long.",
+          "max_automatic_hours": "Parking started by a schedule or an arriving phone is stopped after this long.",
+          "guest_permits": "Limits apply only to these permits. Leave empty to include every session except ones planned for longer than a month (subscriptions, such as your own car).",
           "calendars": "Every event in these calendars is a visit: its title is a guest's name as saved in ParkStart, or a licence plate. Parking starts when the visit starts and ends when it ends.",
-          "lookahead_days": "How far ahead to look for the next visit of each schedule.",
-          "notify_services": "Push a notification to these, for example your phones (notify.mobile_app_…).",
-          "notify_events": "Which parking events to notify about."
+          "lookahead_days": "How far ahead to look for the next visit of each schedule."
         }
       }
     }
@@ -63,13 +63,6 @@
       "options": {
         "end_of_day": "Until the end of the day",
         "duration": "For a fixed duration"
-      }
-    },
-    "notify_events": {
-      "options": {
-        "started": "Parking started",
-        "ended": "Parking ended",
-        "failed": "Scheduled parking could not start"
       }
     }
   },
@@ -98,7 +91,8 @@
     "trigger_type": {
       "session_started": "Parking started",
       "session_ended": "Parking ended",
-      "schedule_failed": "Scheduled parking could not start"
+      "schedule_failed": "Scheduled parking could not start",
+      "limit_reached": "Parking stopped by its time limit"
     }
   },
   "exceptions": {

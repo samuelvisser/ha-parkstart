@@ -15,7 +15,6 @@ from .api import ParkStartClient
 from .arrival import GuestManager
 from .const import CONF_PORTAL_URL, DOMAIN
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
-from .notifications import async_setup_notifications
 from .panel import async_register_panel, async_remove_panel_if_unused
 from .schedule import ScheduleManager
 from .services import async_setup_services
@@ -62,8 +61,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
         await schedule.async_refresh()
 
     entry.async_on_unload(async_at_started(hass, start_schedule))
-
-    entry.async_on_unload(async_setup_notifications(hass, entry))
 
     integration = await async_get_integration(hass, DOMAIN)
     await async_register_panel(hass, str(integration.version))

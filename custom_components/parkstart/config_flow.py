@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     TextSelector,
@@ -31,10 +32,10 @@ from .const import (
     CONF_CALENDARS,
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
+    CONF_GUEST_PERMITS,
     CONF_LOOKAHEAD_DAYS,
-    CONF_MAX_DURATION,
-    CONF_NOTIFY_EVENTS,
-    CONF_NOTIFY_SERVICES,
+    CONF_MAX_AUTOMATIC_HOURS,
+    CONF_MAX_MANUAL_HOURS,
     CONF_PORTAL,
     CONF_PORTAL_URL,
     CONF_SCAN_INTERVAL,
@@ -42,14 +43,26 @@ from .const import (
     DEFAULT_END_END_OF_DAY,
     DEFAULT_END_OPTIONS,
     DEFAULT_LOOKAHEAD_DAYS,
-    DEFAULT_MAX_DURATION_HOURS,
+    DEFAULT_MAX_AUTOMATIC_HOURS,
+    DEFAULT_MAX_MANUAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
-    NOTIFY_EVENT_TYPES,
     PORTAL_URL_TEMPLATE,
 )
 
 DEFAULT_TITLE = "Parking"
+
+
+def _hours(*, max_hours: float, minimum: float = 1) -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=minimum,
+            max=max_hours,
+            step=0.5,
+            unit_of_measurement="h",
+            mode=NumberSelectorMode.BOX,
+        )
+    )
 
 
 def portal_url(value: str) -> str:
@@ -176,11 +189,12 @@ class ParkStartOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self.async_create_entry(data=user_input)
         options = self.config_entry.options
-        notify_services = sorted(
-            f"notify.{name}"
-            for name in self.hass.services.async_services_for_domain("notify")
-            if name not in ("send_message", "persistent_notification")
-        )
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        data = getattr(coordinator, "data", None)
+        permits = [
+            SelectOptionDict(value=str(permit.permit_id), label=permit.title)
+            for permit in (data.permits.values() if data else [])
+        ]
         schema = vol.Schema(
             {
                 vol.Required(
@@ -204,35 +218,19 @@ class ParkStartOptionsFlow(OptionsFlow):
                     )
                 ),
                 vol.Required(
-                    CONF_MAX_DURATION,
-                    default=options.get(CONF_MAX_DURATION, DEFAULT_MAX_DURATION_HOURS),
-                ): NumberSelector(
-                    NumberSelectorConfig(
-                        min=1,
-                        max=24 * 31,
-                        step=1,
-                        unit_of_measurement="h",
-                        mode=NumberSelectorMode.BOX,
-                    )
-                ),
+                    CONF_MAX_MANUAL_HOURS,
+                    default=options.get(CONF_MAX_MANUAL_HOURS, DEFAULT_MAX_MANUAL_HOURS),
+                ): _hours(max_hours=24 * 31),
+                vol.Required(
+                    CONF_MAX_AUTOMATIC_HOURS,
+                    default=options.get(CONF_MAX_AUTOMATIC_HOURS, DEFAULT_MAX_AUTOMATIC_HOURS),
+                ): _hours(max_hours=24 * 31),
+                vol.Optional(
+                    CONF_GUEST_PERMITS, default=options.get(CONF_GUEST_PERMITS, [])
+                ): SelectSelector(SelectSelectorConfig(options=permits, multiple=True)),
                 vol.Optional(
                     CONF_CALENDARS, default=options.get(CONF_CALENDARS, [])
                 ): EntitySelector(EntitySelectorConfig(domain="calendar", multiple=True)),
-                vol.Optional(
-                    CONF_NOTIFY_SERVICES, default=options.get(CONF_NOTIFY_SERVICES, [])
-                ): SelectSelector(
-                    SelectSelectorConfig(options=notify_services, multiple=True, custom_value=True)
-                ),
-                vol.Optional(
-                    CONF_NOTIFY_EVENTS,
-                    default=options.get(CONF_NOTIFY_EVENTS, NOTIFY_EVENT_TYPES),
-                ): SelectSelector(
-                    SelectSelectorConfig(
-                        options=NOTIFY_EVENT_TYPES,
-                        multiple=True,
-                        translation_key=CONF_NOTIFY_EVENTS,
-                    )
-                ),
                 vol.Required(
                     CONF_LOOKAHEAD_DAYS,
                     default=options.get(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS),

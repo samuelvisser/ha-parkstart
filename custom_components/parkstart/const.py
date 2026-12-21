@@ -18,10 +18,9 @@ CONF_DEFAULT_END: Final = "default_end"
 CONF_DEFAULT_DURATION: Final = "default_duration"
 CONF_CALENDARS: Final = "calendars"
 CONF_LOOKAHEAD_DAYS: Final = "lookahead_days"
-CONF_MAX_DURATION: Final = "max_duration"
-CONF_NOTIFY_SERVICES: Final = "notify_services"
-CONF_NOTIFY_EVENTS: Final = "notify_events"
-NOTIFY_EVENT_TYPES: Final = ["started", "ended", "failed"]
+CONF_MAX_MANUAL_HOURS: Final = "max_manual_hours"
+CONF_MAX_AUTOMATIC_HOURS: Final = "max_automatic_hours"
+CONF_GUEST_PERMITS: Final = "guest_permits"
 
 DEFAULT_END_END_OF_DAY: Final = "end_of_day"
 DEFAULT_END_DURATION: Final = "duration"
@@ -30,7 +29,8 @@ DEFAULT_END_OPTIONS: Final = [DEFAULT_END_END_OF_DAY, DEFAULT_END_DURATION]
 DEFAULT_SCAN_INTERVAL_MINUTES: Final = 5
 DEFAULT_DURATION_HOURS: Final = 4
 DEFAULT_LOOKAHEAD_DAYS: Final = 60
-DEFAULT_MAX_DURATION_HOURS: Final = 24
+DEFAULT_MAX_MANUAL_HOURS: Final = 24 * 7
+DEFAULT_MAX_AUTOMATIC_HOURS: Final = 24
 
 # ParkStart portals live at https://parkstart-<municipality>.parkpermit.eu.
 PORTAL_URL_TEMPLATE: Final = "https://parkstart-{slug}.parkpermit.eu"
@@ -45,6 +45,11 @@ SCHEDULE_REFRESH_INTERVAL: Final = timedelta(minutes=15)
 EVENT_SESSION_STARTED: Final = f"{DOMAIN}_session_started"
 EVENT_SESSION_ENDED: Final = f"{DOMAIN}_session_ended"
 EVENT_SCHEDULE_FAILED: Final = f"{DOMAIN}_schedule_failed"
+EVENT_LIMIT_REACHED: Final = f"{DOMAIN}_limit_reached"
+
+# How a session was started, for its time limit.
+KIND_MANUAL: Final = "manual"
+KIND_AUTOMATIC: Final = "automatic"
 
 ATTR_LICENSE_PLATE: Final = "license_plate"
 ATTR_NAME: Final = "name"
