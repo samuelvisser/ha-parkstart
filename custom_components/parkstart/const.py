@@ -27,6 +27,8 @@ CONF_GUEST_PERMITS: Final = "guest_permits"
 CONF_REMIND_AFTER_HOURS: Final = "remind_after_hours"
 CONF_REMIND_REPEAT_HOURS: Final = "remind_repeat_hours"
 CONF_REMIND_SERVICES: Final = "remind_services"
+CONF_REMIND_QUIET_START: Final = "remind_quiet_start"
+CONF_REMIND_QUIET_END: Final = "remind_quiet_end"
 NOTIFY_EVENT_TYPES: Final = ["started", "ended", "failed"]
 
 DEFAULT_END_END_OF_DAY: Final = "end_of_day"

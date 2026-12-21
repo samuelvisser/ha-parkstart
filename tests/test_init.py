@@ -274,6 +274,8 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
             "remind_after_hours": 10,
             "remind_repeat_hours": 5,
             "remind_services": [],
+            "remind_quiet_start": "01:00:00",
+            "remind_quiet_end": "07:00:00",
             "lookahead_days": 60,
             "scan_interval": 5,
         },
@@ -281,3 +283,38 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["remind_after_hours"] == 10
+
+
+def test_quiet_hours() -> None:
+    from datetime import time
+
+    from custom_components.parkstart.reminders import in_quiet_hours
+
+    start, end = time(1), time(7)
+    assert in_quiet_hours(time(3), start, end)
+    assert not in_quiet_hours(time(7), start, end)
+    assert not in_quiet_hours(time(0, 59), start, end)
+    assert in_quiet_hours(time(23, 30), time(23), time(6))
+    assert in_quiet_hours(time(2), time(23), time(6))
+    assert not in_quiet_hours(time(12), time(23), time(6))
+    assert not in_quiet_hours(time(3), None, end)
+
+
+async def test_reminder_waits_for_quiet_hours(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    calls = async_mock_service(hass, "notify", "mobile_app_phone")
+    _portal_session(portal_state, timedelta(hours=11), timedelta(hours=2))
+    now = dt_util.now()
+    await _reload_with(
+        hass,
+        entry,
+        remind_services=["notify.mobile_app_phone"],
+        remind_quiet_start=(now - timedelta(minutes=30)).strftime("%H:%M:%S"),
+        remind_quiet_end=(now + timedelta(minutes=30)).strftime("%H:%M:%S"),
+    )
+    await entry.runtime_data.reminders.async_check()
+    await hass.async_block_till_done()
+    assert [c for c in calls if c.data.get("title") == "Still parked"] == []

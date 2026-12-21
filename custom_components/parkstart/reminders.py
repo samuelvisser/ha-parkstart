@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from typing import Any
 
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
@@ -23,6 +23,8 @@ from homeassistant.util import dt as dt_util
 from .api import ParkingSession
 from .const import (
     CONF_REMIND_AFTER_HOURS,
+    CONF_REMIND_QUIET_END,
+    CONF_REMIND_QUIET_START,
     CONF_REMIND_REPEAT_HOURS,
     CONF_REMIND_SERVICES,
     DEFAULT_REMIND_AFTER_HOURS,
@@ -46,6 +48,23 @@ TEXT = {
         "message": "{name} ({plate}) staat al {hours} uur geparkeerd, tot {end}.",
     },
 }
+
+
+def _parse_time(value: object) -> time | None:
+    if isinstance(value, time):
+        return value
+    if not value:
+        return None
+    return dt_util.parse_time(str(value))
+
+
+def in_quiet_hours(now: time, start: time | None, end: time | None) -> bool:
+    """Whether a local time falls in the quiet hours, which may span midnight."""
+    if start is None or end is None or start == end:
+        return False
+    if start < end:
+        return start <= now < end
+    return now >= start or now < end
 
 
 def reminders_due(
@@ -78,6 +97,8 @@ class ReminderManager:
         self._repeat = timedelta(
             hours=float(options.get(CONF_REMIND_REPEAT_HOURS, DEFAULT_REMIND_REPEAT_HOURS))
         )
+        self._quiet_start = _parse_time(options.get(CONF_REMIND_QUIET_START))
+        self._quiet_end = _parse_time(options.get(CONF_REMIND_QUIET_END))
         self._store: Store[dict[str, int]] = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.reminders")
         # Session id -> reminders sent so far.
         self.sent: dict[int, int] = {}
@@ -99,8 +120,10 @@ class ReminderManager:
         self._store.async_delay_save(lambda: {str(k): v for k, v in self.sent.items()}, 1)
 
     async def async_check(self, _now: datetime | None = None) -> None:
-        """Send every reminder that is due."""
+        """Send every reminder that is due. In quiet hours they wait; once the
+        quiet hours are over, one reminder goes out for each car still parked."""
         now = dt_util.utcnow()
+        quiet = in_quiet_hours(dt_util.as_local(now).time(), self._quiet_start, self._quiet_end)
         sessions = self.coordinator.guest_sessions()
         running = {s.session_id for s in sessions if s.is_running(now)}
         changed = False
@@ -109,7 +132,7 @@ class ReminderManager:
             changed = True
         for session in sessions:
             due = reminders_due(session, now, self._after, self._repeat)
-            if due <= self.sent.get(session.session_id, 0):
+            if quiet or due <= self.sent.get(session.session_id, 0):
                 continue
             self.sent[session.session_id] = due
             changed = True

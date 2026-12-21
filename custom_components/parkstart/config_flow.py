@@ -24,6 +24,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
+    TimeSelector,
 )
 from homeassistant.util import slugify
 
@@ -42,6 +43,8 @@ from .const import (
     CONF_PORTAL,
     CONF_PORTAL_URL,
     CONF_REMIND_AFTER_HOURS,
+    CONF_REMIND_QUIET_END,
+    CONF_REMIND_QUIET_START,
     CONF_REMIND_REPEAT_HOURS,
     CONF_REMIND_SERVICES,
     CONF_SCAN_INTERVAL,
@@ -286,6 +289,14 @@ class ParkStartOptionsFlow(OptionsFlow):
                 ): SelectSelector(
                     SelectSelectorConfig(options=notify_services, multiple=True, custom_value=True)
                 ),
+                vol.Optional(
+                    CONF_REMIND_QUIET_START,
+                    description={"suggested_value": options.get(CONF_REMIND_QUIET_START)},
+                ): TimeSelector(),
+                vol.Optional(
+                    CONF_REMIND_QUIET_END,
+                    description={"suggested_value": options.get(CONF_REMIND_QUIET_END)},
+                ): TimeSelector(),
                 vol.Required(
                     CONF_LOOKAHEAD_DAYS,
                     default=options.get(CONF_LOOKAHEAD_DAYS, DEFAULT_LOOKAHEAD_DAYS),

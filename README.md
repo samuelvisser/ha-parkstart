@@ -96,6 +96,8 @@ In the integration's options:
   past its limit is stopped and a critical alert goes to the *Notify* phones, repeating (every 10
   minutes by default) until someone taps *Got it*, which clears it on every phone.
 - **Remind about long parking after**, **Then remind every** and **Send long-parking reminders to**.
+- **No reminders from** / **until**: quiet hours, such as 01:00–07:00. Reminders wait until they end;
+  then one goes out for each guest still parked. Limit alerts are emergencies and are not held back.
 - **Guest permits**: which permits are guest parking. Left empty, every session counts except ones
   planned for longer than a month, which are taken to be subscriptions.
 

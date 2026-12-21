@@ -50,6 +50,8 @@
           "remind_after_hours": "Herinner aan lang parkeren na",
           "remind_repeat_hours": "Herinner daarna elke",
           "remind_services": "Stuur herinneringen over lang parkeren naar",
+          "remind_quiet_start": "Geen herinneringen vanaf",
+          "remind_quiet_end": "Geen herinneringen tot",
           "lookahead_days": "Vooruitkijken in agenda's",
           "scan_interval": "Bijwerkinterval"
         },
@@ -65,6 +67,8 @@
           "remind_after_hours": "Stuur een herinnering zodra een gast zo lang geparkeerd staat. 0 zet herinneringen uit.",
           "remind_repeat_hours": "Herhaal de herinnering zo vaak zolang de gast geparkeerd blijft. 0 stuurt er één.",
           "remind_services": "Bijvoorbeeld je telefoon (notify.mobile_app_…).",
+          "remind_quiet_start": "Herinneringen in dit venster wachten tot het voorbij is; dan gaat er één per gast die nog geparkeerd staat. Laat leeg om altijd herinneringen te sturen.",
+          "remind_quiet_end": "Laat leeg om altijd herinneringen te sturen.",
           "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema."
         }
       }

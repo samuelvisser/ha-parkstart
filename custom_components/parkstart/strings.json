@@ -50,6 +50,8 @@
           "remind_after_hours": "Remind about long parking after",
           "remind_repeat_hours": "Then remind every",
           "remind_services": "Send long-parking reminders to",
+          "remind_quiet_start": "No reminders from",
+          "remind_quiet_end": "No reminders until",
           "lookahead_days": "Look ahead in calendars",
           "scan_interval": "Update interval"
         },
@@ -65,6 +67,8 @@
           "remind_after_hours": "Send a reminder once a guest has been parked this long. 0 turns reminders off.",
           "remind_repeat_hours": "Repeat the reminder this often while the guest stays parked. 0 sends it once.",
           "remind_services": "For example your phone (notify.mobile_app_…).",
+          "remind_quiet_start": "Reminders due in this window wait until it ends; then one is sent for each guest still parked. Leave empty to allow reminders at any time.",
+          "remind_quiet_end": "Leave empty to allow reminders at any time.",
           "lookahead_days": "How far ahead to look for the next visit of each schedule."
         }
       }
