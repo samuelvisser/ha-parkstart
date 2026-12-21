@@ -67,7 +67,8 @@ Each guest then gets an *Add to HomeKit* button (and *Remove from HomeKit* once 
 switch of their schedules, on that bridge. A bridge whose filter can't take one entity without
 changing others is left alone, with a message.
 
-Each guest has a device of its own under the account's, with the licence plate as its model, so the
+Each guest has a device of its own under the account's, with the licence plate as its model and the integration's version as its
+software version (HomeKit's *Firmware*), so the
 plate shows in the device page and in HomeKit's accessory details. The device holds the guest's
 switch, a *Parked until* sensor, a *License plate* sensor (under Diagnostic), the *Next visit* switch
 of the guest's schedules, and device triggers (parking started, ended, failed, time limit) for that

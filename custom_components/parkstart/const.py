@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
+from pathlib import Path
 from typing import Final
 from zoneinfo import ZoneInfo
 
 DOMAIN: Final = "parkstart"
+
+# The integration's own version, from its manifest: the one place it is kept. Devices
+# report it as their software version, which HomeKit shows as the firmware.
+VERSION: Final[str] = json.loads((Path(__file__).parent / "manifest.json").read_text())["version"]
 
 # Config entry data
 CONF_PORTAL: Final = "portal"
