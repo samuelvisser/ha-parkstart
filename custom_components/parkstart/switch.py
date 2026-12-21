@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
 
-from .api import Plate, normalize_plate
+from .api import Plate
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
 from .entity import (
     ParkStartEntity,
@@ -93,14 +93,11 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
         plate = self._plate
         entry = coordinator.config_entry
         self._attr_device_info = guest_device_info(coordinator.hass, entry, key, plate)
-        # The plate is part of a new switch's entity id: a guest saved again under a
-        # new plate (and the same name) gets a new entity id, not the old one's.
-        # Entities already registered keep theirs.
+        # A new switch's entity id is the account's and the plate, never the guest's
+        # name: names change, a plate doesn't, and a guest saved again under a new
+        # plate gets a new entity id. Entities already registered keep theirs.
         if plate:
-            parts = [entry.title, plate.name]
-            if normalize_plate(plate.name) != plate.plate:
-                parts.append(plate.plate)
-            self.entity_id = f"switch.{slugify(' '.join(parts))}"
+            self.entity_id = f"switch.{slugify(f'{entry.title} {plate.plate}')}"
 
     @property
     def _plate(self) -> Plate | None:

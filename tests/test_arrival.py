@@ -24,7 +24,7 @@ async def _set_arrival(hass: HomeAssistant) -> None:
         DOMAIN,
         "set_guest",
         {
-            "entity_id": "switch.parking_visitor_a_xx000x",
+            "entity_id": "switch.parking_xx000x",
             "arrival_entities": [PHONE, PHONE_2],
             "leave_delay": 10,
         },
@@ -39,7 +39,7 @@ async def test_arrival_and_departure(
     portal_state: PortalState,
 ) -> None:
     await _set_arrival(hass)
-    assert hass.states.get("switch.parking_visitor_a_xx000x").attributes["arrival_entities"] == [
+    assert hass.states.get("switch.parking_xx000x").attributes["arrival_entities"] == [
         PHONE,
         PHONE_2,
     ]
@@ -47,7 +47,7 @@ async def test_arrival_and_departure(
     hass.states.async_set(PHONE, "home")
     await hass.async_block_till_done()
     assert len(portal_state.starts) == 1
-    assert hass.states.get("switch.parking_visitor_a_xx000x").state == "on"
+    assert hass.states.get("switch.parking_xx000x").state == "on"
 
     timers: list[tuple[timedelta, object]] = []
 
@@ -76,7 +76,7 @@ async def test_arrival_and_departure(
         await stop(None)
         await hass.async_block_till_done()
     assert len(portal_state.stops) == 1
-    assert hass.states.get("switch.parking_visitor_a_xx000x").state == "off"
+    assert hass.states.get("switch.parking_xx000x").state == "off"
 
 
 async def test_departure_leaves_other_parking_alone(
@@ -86,7 +86,7 @@ async def test_departure_leaves_other_parking_alone(
     hass.states.async_set(PHONE, "home")
     await _set_arrival(hass)  # sets the phone to not_home first
     await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.parking_visitor_a_xx000x"}, blocking=True
+        "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
     )
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
     await hass.async_block_till_done()
