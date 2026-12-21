@@ -434,4 +434,5 @@ async def test_resident_permit_by_name(
     _portal_session(portal_state, timedelta(hours=3), timedelta(hours=2))
     await _reload_with(hass, entry, max_manual_hours=2)
     assert portal_state.stops == []
-    assert hass.states.get("switch.parking_xx000x").attributes["guest_parking"] is False
+    # A resident's car gets no guest switch.
+    assert hass.states.get("switch.parking_xx000x") is None

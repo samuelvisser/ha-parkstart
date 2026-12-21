@@ -88,10 +88,29 @@ async def test_sidebar_panel_without_panel_custom_component(
     assert "parkstart" not in hass.data.get(DATA_PANELS, {})
 
 
-async def test_residents_and_homekit_button(
+async def test_residents_hidden(
     hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
 ) -> None:
-    """Resident plates are marked; with a bridge chosen, a guest can be put on it."""
+    """Plates on a resident permit get no row on the page, no switch and no device."""
+    assert hass.states.get("switch.parking_xx000x") is not None
+    hass.config_entries.async_update_entry(
+        entry, options={**entry.options, "permit_types": {"10001": "resident"}}
+    )
+    assert await async_setup_component(hass, "websocket_api", {})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.parking_xx000x") is None
+    assert hass.states.get("sensor.parking_xx000x_license_plate") is None
+
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "parkstart/subscribe"})
+    assert (await client.receive_json())["success"]
+    account = (await client.receive_json())["event"]["accounts"][0]
+    assert account["guests"] == []
+
+
+async def test_homekit_button(hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry) -> None:
+    """With a bridge chosen, a guest can be put on it and taken off again."""
     bridge = MockConfigEntry(
         domain="homekit",
         title="Test Bridge",
@@ -112,7 +131,6 @@ async def test_residents_and_homekit_button(
         entry,
         options={
             **entry.options,
-            "permit_types": {"10001": "resident"},
             "homekit_bridge": bridge.entry_id,
         },
     )
@@ -126,7 +144,6 @@ async def test_residents_and_homekit_button(
     account = (await client.receive_json())["event"]["accounts"][0]
     assert account["homekit_bridge"] == "Test Bridge"
     guest = account["guests"][0]
-    assert guest["resident"] is True
     assert guest["in_homekit"] is False
 
     await client.send_json_auto_id(

@@ -167,6 +167,17 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         permit = self.data.permits.get(permit_id) if self.data else None
         return guess_permit_type(permit) if permit else None
 
+    def guest_plates(self) -> list[Plate]:
+        """The plates shown as guests: every saved plate but those on a resident permit
+        (a resident's own car), which gets no switch, device or row on the page."""
+        if self.data is None:
+            return []
+        return [
+            plate
+            for plate in self.data.all_plates()
+            if self.permit_type(plate.permit_id) != PERMIT_TYPE_RESIDENT
+        ]
+
     def is_guest_session(self, session: ParkingSession) -> bool:
         """Whether a session is guest parking, not a resident permit's car that
         is parked all the time. Without a known type, a session planned for

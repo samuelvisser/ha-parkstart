@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from . import homekit
 from .api import Plate, normalize_plate
 from .arrival import GuestSettings
-from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN, PERMIT_TYPE_RESIDENT
+from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN
 from .coordinator import ParkStartCoordinator
 
 PANEL_URL_PATH = "parkstart"
@@ -52,7 +52,9 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
     now = dt_util.utcnow()
     bridge = homekit.bridge(hass, entry.options.get(CONF_HOMEKIT_BRIDGE))
     guests = []
-    for plate in sorted(data.all_plates(), key=lambda p: _guest_order(coordinator, p, now)):
+    for plate in sorted(
+        coordinator.guest_plates(), key=lambda p: _guest_order(coordinator, p, now)
+    ):
         running = coordinator.running_session(plate.plate, plate.permit_id)
         settings = coordinator.guests.get(plate.plate) if coordinator.guests else GuestSettings()
         guests.append(
@@ -82,7 +84,6 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                 "arrival_entities": list(settings.arrival_entities),
                 "leave_delay": settings.leave_delay,
                 "permit_type": coordinator.permit_type(plate.permit_id),
-                "resident": coordinator.permit_type(plate.permit_id) == PERMIT_TYPE_RESIDENT,
                 "in_homekit": homekit.shows_all(bridge, _guest_entities(hass, coordinator, plate))
                 if bridge
                 else None,
