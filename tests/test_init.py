@@ -43,8 +43,13 @@ async def test_config_flow(hass: HomeAssistant, portal: TestServer) -> None:
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {CONF_PORTAL: "x", CONF_EMAIL: EMAIL, CONF_PASSWORD: PASSWORD}
         )
+        assert result["step_id"] == "products"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"guest_permits": ["10001"]}
+        )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_PORTAL_URL] == url
+    assert result["options"] == {"guest_permits": ["10001"]}
 
 
 async def test_guest_switches(

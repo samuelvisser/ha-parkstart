@@ -19,6 +19,13 @@
         "data": {
           "password": "Password"
         }
+      },
+      "products": {
+        "title": "Parking products",
+        "description": "Tick the products that are for guests. Notifications, reminders and time limits only apply to those. Leave your own permit, such as a resident's permit that keeps your car parked, unticked.",
+        "data": {
+          "guest_permits": "Guest parking products"
+        }
       }
     },
     "error": {
@@ -42,7 +49,7 @@
           "default_duration": "Duration",
           "max_manual_hours": "Longest manual parking",
           "max_automatic_hours": "Longest automatic parking",
-          "guest_permits": "Guest permits",
+          "guest_permits": "Guest parking products",
           "calendars": "Schedule calendars",
           "lookahead_days": "Look ahead in calendars",
           "scan_interval": "Update interval"
@@ -51,7 +58,7 @@
           "default_end": "Until the end of the day, or for the duration below.",
           "max_manual_hours": "Parking started by hand (a switch, the dashboard, an action, the app or website) is stopped after this long.",
           "max_automatic_hours": "Parking started by a schedule or an arriving phone is stopped after this long.",
-          "guest_permits": "Limits apply only to these permits. Leave empty to include every session except ones planned for longer than a month (subscriptions, such as your own car).",
+          "guest_permits": "Notifications, reminders and limits apply only to these products. Leave empty to include every session except ones planned for longer than a month.",
           "calendars": "Every event in these calendars is a visit: its title is a guest's name as saved in ParkStart, or a licence plate. Parking starts when the visit starts and ends when it ends.",
           "lookahead_days": "How far ahead to look for the next visit of each schedule."
         }

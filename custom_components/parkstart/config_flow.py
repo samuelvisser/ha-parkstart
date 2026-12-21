@@ -21,13 +21,20 @@ from homeassistant.helpers.selector import (
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
 )
 from homeassistant.util import slugify
 
-from .api import ParkStartAuthError, ParkStartCaptchaError, ParkStartClient, ParkStartError
+from .api import (
+    ParkStartAuthError,
+    ParkStartCaptchaError,
+    ParkStartClient,
+    ParkStartError,
+    Permit,
+)
 from .const import (
     CONF_CALENDARS,
     CONF_DEFAULT_DURATION,
@@ -49,8 +56,17 @@ from .const import (
     DOMAIN,
     PORTAL_URL_TEMPLATE,
 )
+from .coordinator import SUBSCRIPTION_SPAN
 
 DEFAULT_TITLE = "Parking"
+
+
+def permit_options(permits: list[Permit]) -> list[SelectOptionDict]:
+    """Parking products as choices, such as "Bezoeker bewoner (Sector 1) · 1234"."""
+    return [
+        SelectOptionDict(value=str(p.permit_id), label=f"{p.title} · {p.permit_id}")
+        for p in permits
+    ]
 
 
 def _hours(*, max_hours: float, minimum: float = 1) -> NumberSelector:
@@ -84,24 +100,37 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    async def _async_check(self, url: str, email: str, password: str) -> tuple[int, dict[str, str]]:
-        """Log in once and count the permits. Returns (permits, errors)."""
+    def __init__(self) -> None:
+        self._data: dict[str, Any] = {}
+        self._permits: list[Permit] = []
+        self._own: set[int] = set()
+
+    async def _async_check(
+        self, url: str, email: str, password: str
+    ) -> tuple[list[Permit], set[int], dict[str, str]]:
+        """Log in once and read the permits. Returns the permits, the ones that
+        look like subscriptions (a session planned for over a month) and errors."""
         session = async_create_clientsession(self.hass, cookie_jar=CookieJar(unsafe=True))
         client = ParkStartClient(session, url, email, password)
         try:
             await client.async_login()
             permits = await client.async_get_permits()
+            try:
+                sessions = await client.async_get_sessions()
+            except ParkStartError:
+                sessions = []
         except ParkStartCaptchaError:
-            return 0, {"base": "captcha"}
+            return [], set(), {"base": "captcha"}
         except ParkStartAuthError:
-            return 0, {"base": "invalid_auth"}
+            return [], set(), {"base": "invalid_auth"}
         except ParkStartError:
-            return 0, {"base": "cannot_connect"}
+            return [], set(), {"base": "cannot_connect"}
         finally:
             await session.close()
         if not permits:
-            return 0, {"base": "no_permits"}
-        return len(permits), {}
+            return [], set(), {"base": "no_permits"}
+        own = {s.permit_id for s in sessions if s.end - s.start > SUBSCRIPTION_SPAN}
+        return permits, own, {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -114,16 +143,18 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
                 email = user_input[CONF_EMAIL].strip()
                 await self.async_set_unique_id(f"{urlparse(url).hostname}_{email.lower()}")
                 self._abort_if_unique_id_configured()
-                _, errors = await self._async_check(url, email, user_input[CONF_PASSWORD])
+                permits, own, errors = await self._async_check(
+                    url, email, user_input[CONF_PASSWORD]
+                )
                 if not errors:
-                    return self.async_create_entry(
-                        title=DEFAULT_TITLE,
-                        data={
-                            CONF_PORTAL_URL: url,
-                            CONF_EMAIL: email,
-                            CONF_PASSWORD: user_input[CONF_PASSWORD],
-                        },
-                    )
+                    self._data = {
+                        CONF_PORTAL_URL: url,
+                        CONF_EMAIL: email,
+                        CONF_PASSWORD: user_input[CONF_PASSWORD],
+                    }
+                    self._permits = permits
+                    self._own = own
+                    return await self.async_step_products()
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
@@ -145,6 +176,33 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
             description_placeholders={"example_url": PORTAL_URL_TEMPLATE.format(slug="gouda")},
             errors=errors,
+        )
+
+    async def async_step_products(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Ask which parking products are for guests: product names differ per
+        municipality, so the user says which is which."""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=DEFAULT_TITLE,
+                data=self._data,
+                options={CONF_GUEST_PERMITS: list(user_input.get(CONF_GUEST_PERMITS, []))},
+            )
+        guesses = [str(p.permit_id) for p in self._permits if p.permit_id not in self._own]
+        return self.async_show_form(
+            step_id="products",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_GUEST_PERMITS, default=guesses): SelectSelector(
+                        SelectSelectorConfig(
+                            options=permit_options(self._permits),
+                            multiple=True,
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    )
+                }
+            ),
         )
 
     async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
@@ -191,10 +249,7 @@ class ParkStartOptionsFlow(OptionsFlow):
         options = self.config_entry.options
         coordinator = getattr(self.config_entry, "runtime_data", None)
         data = getattr(coordinator, "data", None)
-        permits = [
-            SelectOptionDict(value=str(permit.permit_id), label=permit.title)
-            for permit in (data.permits.values() if data else [])
-        ]
+        permits = permit_options(list(data.permits.values()) if data else [])
         schema = vol.Schema(
             {
                 vol.Required(

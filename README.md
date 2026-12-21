@@ -42,6 +42,7 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
 3. **Settings › Devices & services › Add integration › ParkStart.**
 4. Enter your municipality (for example `Gouda`) or your portal's address, and the email address and
    password of your ParkStart account.
+5. Tick the parking products that are for guests.
 
 ### Manual
 
@@ -89,9 +90,10 @@ parking** (default 24 hours) set how long a session may last. Manual means start
 switch, the ParkStart page, an action, the app or the website. Automatic means a schedule or an
 arriving phone. A session past its limit is stopped and `parkstart_limit_reached` fires.
 
-**Guest permits** says which permits are guest parking. Left empty, every session counts except ones
-planned for longer than a month, which are taken to be subscriptions (such as your own car) and are
-never limited.
+When you sign in, you tick which **parking products** are for guests; product names differ per
+municipality, so the integration asks rather than guesses (it pre-ticks the ones without a session
+planned for months). Only guest products get notifications, reminders and time limits, so your own
+resident permit is left alone. Change it later under **Guest parking products** in the options.
 
 Each guest switch shows how its session was started (`started_by`: `manual` or `automatic`), whether
 it is guest parking (`guest_parking`) and when its limit stops it (`limit_end`). Events carry the same
