@@ -111,10 +111,18 @@ async def test_visit_starts_parking(
 ) -> None:
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     await _setup(hass, portal, "visitor a")
-    switch = hass.states.get("switch.parking_visitor_a_next_visit")
+    switch = hass.states.get("switch.parking_xx000x_next_visit")
     assert switch is not None
     assert switch.state == "on"
     assert switch.attributes["start"].startswith("2027-01-04T09:00:00")
+    # A saved guest's visit switch sits on that guest's device.
+    from homeassistant.helpers import entity_registry as er
+
+    registry = er.async_get(hass)
+    assert (
+        registry.async_get("switch.parking_xx000x_next_visit").device_id
+        == registry.async_get("switch.parking_xx000x").device_id
+    )
 
     before_first_visit.move_to("2027-01-04T09:00:01+00:00")
     await _visit_time(hass)
@@ -124,7 +132,7 @@ async def test_visit_starts_parking(
     assert body["lp"] == "XX000X"
     assert body["timeEnd"] == "2027-01-04T14:00:00.000Z"
     # The switch now shows the visit after this one.
-    switch = hass.states.get("switch.parking_visitor_a_next_visit")
+    switch = hass.states.get("switch.parking_xx000x_next_visit")
     assert switch.attributes["start"].startswith("2027-01-18T09:00:00")
     guest = hass.states.get("switch.parking_xx000x")
     assert guest.state == "on"
@@ -140,16 +148,16 @@ async def test_skip_next_visit_only(
     await hass.config.async_set_time_zone("Europe/Amsterdam")
     await _setup(hass, portal, "Visitor A")
     await hass.services.async_call(
-        "switch", "turn_off", {"entity_id": "switch.parking_visitor_a_next_visit"}, blocking=True
+        "switch", "turn_off", {"entity_id": "switch.parking_xx000x_next_visit"}, blocking=True
     )
-    assert hass.states.get("switch.parking_visitor_a_next_visit").state == "off"
+    assert hass.states.get("switch.parking_xx000x_next_visit").state == "off"
 
     before_first_visit.move_to("2027-01-04T09:00:01+00:00")
     await _visit_time(hass)
     await hass.async_block_till_done()
     assert portal_state.starts == []
     # The following visit is on again by itself.
-    assert hass.states.get("switch.parking_visitor_a_next_visit").state == "on"
+    assert hass.states.get("switch.parking_xx000x_next_visit").state == "on"
 
     before_first_visit.move_to("2027-01-18T09:00:01+00:00")
     await _visit_time(hass)

@@ -102,11 +102,20 @@
       },
       "balance_permit": {
         "name": "Balance {permit}"
+      },
+      "parked_until": {
+        "name": "Parked until"
+      },
+      "license_plate": {
+        "name": "License plate"
       }
     },
     "switch": {
       "next_visit": {
         "name": "{name} next visit"
+      },
+      "guest_next_visit": {
+        "name": "Next visit"
       }
     }
   },

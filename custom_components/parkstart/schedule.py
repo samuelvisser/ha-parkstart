@@ -292,6 +292,7 @@ class ScheduleManager:
         self.hass.bus.async_fire(
             EVENT_SCHEDULE_FAILED,
             {
+                **(self.coordinator.guest_ids(plate, None) if plate else {}),
                 "config_entry_id": self.coordinator.config_entry.entry_id,
                 "calendar": visit.calendar,
                 "name": visit.summary,

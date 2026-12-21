@@ -18,6 +18,7 @@ from .const import (
     EVENT_SESSION_ENDED,
     EVENT_SESSION_STARTED,
 )
+from .entity import guest_of_device
 
 TRIGGER_EVENTS = {
     "session_started": EVENT_SESSION_STARTED,
@@ -31,12 +32,15 @@ TRIGGER_SCHEMA = DEVICE_TRIGGER_BASE_SCHEMA.extend(
 )
 
 
-def _entry_id(hass: HomeAssistant, device_id: str) -> str | None:
+def _target(hass: HomeAssistant, device_id: str) -> tuple[str, str | None] | None:
+    """The account a device belongs to, and the guest's plate for a guest's device
+    (whose triggers fire for that guest only)."""
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
         return None
-    # Only an account's own device: guests' devices have identifiers of their own.
-    return next(
+    if guest := guest_of_device(hass, device):
+        return guest
+    entry_id = next(
         (
             ident
             for domain, ident in device.identifiers
@@ -44,10 +48,11 @@ def _entry_id(hass: HomeAssistant, device_id: str) -> str | None:
         ),
         None,
     )
+    return (entry_id, None) if entry_id else None
 
 
 async def async_get_triggers(hass: HomeAssistant, device_id: str) -> list[dict[str, str]]:
-    if _entry_id(hass, device_id) is None:
+    if _target(hass, device_id) is None:
         return []
     return [
         {
@@ -60,6 +65,14 @@ async def async_get_triggers(hass: HomeAssistant, device_id: str) -> list[dict[s
     ]
 
 
+def _event_data(hass: HomeAssistant, device_id: str) -> dict[str, str]:
+    target = _target(hass, device_id)
+    if target is None:
+        return {"config_entry_id": ""}
+    entry_id, plate = target
+    return {"config_entry_id": entry_id} | ({"license_plate": plate} if plate else {})
+
+
 async def async_attach_trigger(
     hass: HomeAssistant,
     config: ConfigType,
@@ -70,9 +83,7 @@ async def async_attach_trigger(
         {
             event_trigger.CONF_PLATFORM: "event",
             event_trigger.CONF_EVENT_TYPE: TRIGGER_EVENTS[config[CONF_TYPE]],
-            event_trigger.CONF_EVENT_DATA: {
-                "config_entry_id": _entry_id(hass, config[CONF_DEVICE_ID])
-            },
+            event_trigger.CONF_EVENT_DATA: _event_data(hass, config[CONF_DEVICE_ID]),
         }
     )
     return await event_trigger.async_attach_trigger(
