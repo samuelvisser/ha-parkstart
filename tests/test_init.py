@@ -287,9 +287,32 @@ async def test_name_template(hass: HomeAssistant, entry: MockConfigEntry) -> Non
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["name_template"] == "{{ name }} parks ({{ plate }})"
-    # The name after the device's comes from the template; the entity id stays.
+    # The guest's device (and so its switch) is named by the template; the entity id stays.
     state = hass.states.get("switch.parking_visitor_a")
-    assert state.name == "Parking Visitor A parks (XX000X)"
+    assert state.name == "Visitor A parks (XX000X)"
+
+
+async def test_guest_devices(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """Each guest has a device under the account's, with the plate as its model."""
+    from homeassistant.helpers import device_registry as dr
+    from homeassistant.helpers import entity_registry as er
+
+    ent = er.async_get(hass).async_get("switch.parking_visitor_a")
+    devices = dr.async_get(hass)
+    device = devices.async_get(ent.device_id)
+    account = devices.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
+    assert device.name == "Parking Visitor A"
+    assert device.model == "XX000X"
+    assert device.via_device_id == account.id
+    assert hass.states.get("switch.parking_visitor_a").name == "Parking Visitor A"
+
+    # A guest that is gone from ParkStart loses its device too.
+    portal_state.plates[:] = [p for p in portal_state.plates if p["lp"] != "XX000X"]
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert devices.async_get(device.id) is None
 
 
 async def test_diagnostics_hide_personal_fields(
