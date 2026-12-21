@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -27,6 +28,7 @@ from homeassistant.helpers.selector import (
 )
 from homeassistant.util import slugify
 
+from . import homekit
 from .api import (
     ParkStartAuthError,
     ParkStartCaptchaError,
@@ -38,6 +40,7 @@ from .const import (
     CONF_CALENDARS,
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
+    CONF_HOMEKIT_BRIDGE,
     CONF_LOOKAHEAD_DAYS,
     CONF_MAX_AUTOMATIC_HOURS,
     CONF_MAX_MANUAL_HOURS,
@@ -273,8 +276,12 @@ class ParkStartOptionsFlow(OptionsFlow):
         return list(data.permits.values()) if data else []
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        bridges = homekit.bridges(self.hass)
         if user_input is not None:
             self._options = {**self.config_entry.options, **user_input}
+            if not user_input.get(CONF_HOMEKIT_BRIDGE):
+                # Cleared (or no bridge to choose): the HomeKit buttons are off.
+                self._options.pop(CONF_HOMEKIT_BRIDGE, None)
             if self._permits():
                 return await self.async_step_products()
             return self.async_create_entry(data=self._options)
@@ -358,6 +365,24 @@ class ParkStartOptionsFlow(OptionsFlow):
                 ),
             }
         )
+        if bridges:
+            # Off by default: only shown once someone picks a bridge.
+            schema = schema.extend(
+                {
+                    vol.Optional(
+                        CONF_HOMEKIT_BRIDGE,
+                        description={"suggested_value": options.get(CONF_HOMEKIT_BRIDGE)},
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                SelectOptionDict(value=entry.entry_id, label=entry.title)
+                                for entry in bridges
+                            ],
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    )
+                }
+            )
         return self.async_show_form(step_id="init", data_schema=schema)
 
     async def async_step_products(

@@ -16,6 +16,8 @@ CONF_PORTAL_URL: Final = "portal_url"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_SIGN_IN_PAUSE: Final = "sign_in_pause"
 CONF_START_DELAY: Final = "start_delay"
+# Optional: the HomeKit bridge the ParkStart page can put guest switches on.
+CONF_HOMEKIT_BRIDGE: Final = "homekit_bridge"
 CONF_DEFAULT_END: Final = "default_end"
 CONF_DEFAULT_DURATION: Final = "default_duration"
 CONF_CALENDARS: Final = "calendars"

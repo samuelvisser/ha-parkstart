@@ -85,3 +85,98 @@ async def test_sidebar_panel_without_panel_custom_component(
     await hass.config_entries.async_unload(entry.entry_id)
     await hass.async_block_till_done()
     assert "parkstart" not in hass.data.get(DATA_PANELS, {})
+
+
+async def test_residents_and_homekit_button(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+) -> None:
+    """Resident plates are marked; with a bridge chosen, a guest can be put on it."""
+    bridge = MockConfigEntry(
+        domain="homekit",
+        title="Test Bridge",
+        options={
+            "mode": "bridge",
+            "filter": {
+                "include_domains": ["light"],
+                "include_entities": ["sensor.outside"],
+                "exclude_domains": [],
+                "exclude_entities": [],
+            },
+        },
+    )
+    bridge.add_to_hass(hass)
+    hass.states.async_set("sensor.outside", "1")
+    hass.states.async_set("light.hall", "on")
+    hass.config_entries.async_update_entry(
+        entry,
+        options={
+            **entry.options,
+            "permit_types": {"10001": "resident"},
+            "homekit_bridge": bridge.entry_id,
+        },
+    )
+    assert await async_setup_component(hass, "websocket_api", {})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+
+    await client.send_json_auto_id({"type": "parkstart/subscribe"})
+    assert (await client.receive_json())["success"]
+    account = (await client.receive_json())["event"]["accounts"][0]
+    assert account["homekit_bridge"] == "Test Bridge"
+    guest = account["guests"][0]
+    assert guest["resident"] is True
+    assert guest["in_homekit"] is False
+
+    await client.send_json_auto_id(
+        {
+            "type": "parkstart/guest/homekit",
+            "entry_id": entry.entry_id,
+            "plate": "XX000X",
+            "enabled": True,
+        }
+    )
+    while (msg := await client.receive_json()).get("type") != "result":
+        pass
+    assert msg["success"], msg
+    included = bridge.options["filter"]["include_entities"]
+    assert included == ["sensor.outside", "switch.parking_visitor_a"]
+    assert bridge.options["filter"]["include_domains"] == ["light"]
+
+    await client.send_json_auto_id(
+        {
+            "type": "parkstart/guest/homekit",
+            "entry_id": entry.entry_id,
+            "plate": "XX000X",
+            "enabled": False,
+        }
+    )
+    while (msg := await client.receive_json()).get("type") != "result":
+        pass
+    assert msg["success"], msg
+    assert bridge.options["filter"]["include_entities"] == ["sensor.outside"]
+
+
+async def test_homekit_on_a_bridge_in_exclude_mode(hass: HomeAssistant) -> None:
+    """On a bridge that shows everything but some domains, only the guest's entities move."""
+    from custom_components.parkstart import homekit
+
+    bridge = MockConfigEntry(
+        domain="homekit",
+        options={"mode": "bridge", "filter": {"exclude_domains": ["sensor"]}},
+    )
+    bridge.add_to_hass(hass)
+    hass.states.async_set("switch.other", "on")
+    hass.states.async_set("sensor.x", "1")
+    hass.states.async_set("switch.parking_a", "off")
+    assert homekit.shows(bridge, "switch.parking_a")
+    homekit.async_set_shown(hass, bridge, ["switch.parking_a"], False)
+    assert bridge.options["filter"]["exclude_entities"] == ["switch.parking_a"]
+    assert homekit.shows(bridge, "switch.other")
+    homekit.async_set_shown(hass, bridge, ["switch.parking_a"], True)
+    assert homekit.shows(bridge, "switch.parking_a")
+    assert not homekit.shows(bridge, "sensor.x")
+    # An excluded domain still lets one entity of it be shown, and nothing else moves.
+    homekit.async_set_shown(hass, bridge, ["sensor.x"], True)
+    assert homekit.shows(bridge, "sensor.x")
+    assert homekit.shows(bridge, "switch.other")

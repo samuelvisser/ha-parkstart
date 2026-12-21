@@ -60,6 +60,13 @@ their plate and a name.
 The guest switches start parking until the end of the day by default. Change that to a fixed
 duration in the integration's options.
 
+Plates on a resident permit, such as your own car, are listed apart under *Residents' cars*.
+
+To put guests in Apple Home, pick a *HomeKit bridge for guests* in the options (off by default).
+Each guest then gets an *Add to HomeKit* button, which puts the guest's switch, and the next-visit
+switch of their schedules, on that bridge. A bridge whose filter can't take one entity without
+changing others is left alone, with a message.
+
 A guest switch waits 15 seconds before it really starts (paid) parking, and shows as on meanwhile,
 with `start_pending_until`. Turn it off within that time and nothing is started. Set this *undo
 time* in the options (0 starts at once). Schedules, arrivals and actions never wait. A wait cut

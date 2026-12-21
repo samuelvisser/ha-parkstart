@@ -18,6 +18,11 @@ const TEXT = {
     costMonth: "Cost this month",
     portal: "Open ParkStart",
     guests: "Guests",
+    residents: "Residents' cars",
+    residentsHelp: "Plates on a resident permit, such as your own car. They get no time limits or notifications.",
+    addHomekit: "Add to HomeKit",
+    inHomekit: "In HomeKit",
+    removeHomekitConfirm: "Take {name} off the HomeKit bridge {bridge}?",
     noGuests: "No guests yet. Add one below; it is saved in ParkStart too.",
     parkedUntil: "Parked until {time}",
     notParked: "Not parked",
@@ -80,6 +85,11 @@ const TEXT = {
     costMonth: "Kosten deze maand",
     portal: "ParkStart openen",
     guests: "Gasten",
+    residents: "Auto's van bewoners",
+    residentsHelp: "Kentekens op een bewonersvergunning, zoals je eigen auto. Die krijgen geen tijdslimieten of meldingen.",
+    addHomekit: "Naar HomeKit",
+    inHomekit: "In HomeKit",
+    removeHomekitConfirm: "{name} van de HomeKit-bridge {bridge} halen?",
     noGuests: "Nog geen gasten. Voeg er hieronder een toe; die wordt ook in ParkStart opgeslagen.",
     parkedUntil: "Geparkeerd tot {time}",
     notParked: "Niet geparkeerd",
@@ -321,6 +331,9 @@ class ParkStartPanel extends HTMLElement {
 
   _renderAccount(account) {
     const t = this._t;
+    // Resident permits (a resident's own car) get their own list, apart from guests.
+    const residents = account.guests.filter((g) => g.resident);
+    const guests = account.guests.filter((g) => !g.resident);
     const balances = account.permits
       .filter((p) => p.balance !== null && p.balance !== undefined)
       .map(
@@ -347,11 +360,20 @@ class ParkStartPanel extends HTMLElement {
         </div>
         ${account.last_update_success ? "" : `<div class="error">${esc(t.updateFailed)}</div>`}
       </section>
+      ${
+        residents.length
+          ? `<section class="card">
+              <h2>${esc(t.residents)}</h2>
+              <p class="muted">${esc(t.residentsHelp)}</p>
+              ${residents.map((g) => this._renderGuest(account, g)).join("")}
+            </section>`
+          : ""
+      }
       <section class="card">
         <h2>${esc(t.guests)}</h2>
         ${
-          account.guests.length
-            ? account.guests.map((g) => this._renderGuest(account, g)).join("")
+          guests.length
+            ? guests.map((g) => this._renderGuest(account, g)).join("")
             : `<p class="muted">${esc(t.noGuests)}</p>`
         }
         <form class="row add" data-action="add-guest" data-entry="${esc(account.entry_id)}">
@@ -429,6 +451,17 @@ class ParkStartPanel extends HTMLElement {
             <button class="flat" data-action="toggle-settings" data-key="${esc(key)}">${esc(
               t.settings,
             )}</button>
+            ${
+              account.homekit_bridge && guest.entity_id
+                ? `<button class="flat${guest.in_homekit ? " active" : ""}" data-action="homekit" data-name="${esc(
+                    guest.name,
+                  )}" data-bridge="${esc(account.homekit_bridge)}" data-enabled="${
+                    guest.in_homekit ? "" : "1"
+                  }" ${data} ${this._busy ? "disabled" : ""}>${esc(
+                    guest.in_homekit ? `✓ ${t.inHomekit}` : t.addHomekit,
+                  )}</button>`
+                : ""
+            }
             ${
               guest.removable
                 ? `<button class="flat danger" data-action="remove" data-name="${esc(guest.name)}" ${data}>${esc(
@@ -591,6 +624,14 @@ class ParkStartPanel extends HTMLElement {
       if (!confirm(this._fmt("removeConfirm", { name: button.dataset.name, plate: button.dataset.plate })))
         return;
       await this._call(this._guestMessage(button, "parkstart/guest/remove"));
+    } else if (action === "homekit") {
+      const enabled = Boolean(button.dataset.enabled);
+      if (
+        !enabled &&
+        !confirm(this._fmt("removeHomekitConfirm", { name: button.dataset.name, bridge: button.dataset.bridge }))
+      )
+        return;
+      await this._call({ ...this._guestMessage(button, "parkstart/guest/homekit"), enabled });
     } else if (action === "create-calendar") {
       await this._call({ type: "parkstart/calendar/create", entry_id: button.dataset.entry });
     } else if (action === "delete-schedule") {
@@ -686,6 +727,7 @@ const STYLE = `
   button.flat { background: transparent; color: var(--primary-color, #03a9f4); padding: 7px 8px; }
   button.danger { color: var(--error-color, #c62828); }
   button.stop { background: var(--error-color, #c62828); }
+  button.active { color: var(--success-color, #2e7d32); }
   input, select { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--divider-color);
     background: var(--card-background-color); color: var(--primary-text-color); }
   .plate-input { text-transform: uppercase; width: 140px; }

@@ -15,9 +15,10 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .api import normalize_plate
+from . import homekit
+from .api import Plate, normalize_plate
 from .arrival import GuestSettings
-from .const import CONF_CALENDARS, DOMAIN
+from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN, PERMIT_TYPE_RESIDENT
 from .coordinator import ParkStartCoordinator
 
 PANEL_URL_PATH = "parkstart"
@@ -48,6 +49,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
     data = coordinator.data
     registry = er.async_get(hass)
     now = dt_util.utcnow()
+    bridge = homekit.bridge(hass, entry.options.get(CONF_HOMEKIT_BRIDGE))
     guests = []
     for plate in sorted(data.all_plates(), key=lambda p: p.name.casefold()):
         running = coordinator.running_session(plate.plate, plate.permit_id)
@@ -78,6 +80,11 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                 ],
                 "arrival_entities": list(settings.arrival_entities),
                 "leave_delay": settings.leave_delay,
+                "permit_type": coordinator.permit_type(plate.permit_id),
+                "resident": coordinator.permit_type(plate.permit_id) == PERMIT_TYPE_RESIDENT,
+                "in_homekit": homekit.shows_all(bridge, _guest_entities(hass, coordinator, plate))
+                if bridge
+                else None,
             }
         )
     schedules = []
@@ -123,8 +130,30 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
         "default_end": coordinator.default_end().isoformat(),
         "guests": guests,
         "schedules": schedules,
+        "homekit_bridge": bridge.title if bridge else None,
         "last_update_success": coordinator.last_update_success,
     }
+
+
+def _guest_entities(
+    hass: HomeAssistant, coordinator: ParkStartCoordinator, plate: Plate
+) -> list[str]:
+    """A guest's switch, and the next-visit switches of the guest's schedules."""
+    registry = er.async_get(hass)
+    entry_id = coordinator.config_entry.entry_id
+    ids = [
+        registry.async_get_entity_id(
+            "switch", DOMAIN, f"{entry_id}_guest_{plate.permit_id}_{plate.plate}"
+        )
+    ]
+    if coordinator.schedule:
+        for series_key, visit in coordinator.schedule.next_visits.items():
+            guest = coordinator.find_guest(visit.summary)
+            if guest and guest.plate == plate.plate:
+                ids.append(
+                    registry.async_get_entity_id("switch", DOMAIN, f"{entry_id}_visit_{series_key}")
+                )
+    return [entity_id for entity_id in ids if entity_id]
 
 
 def _overview(hass: HomeAssistant) -> dict[str, Any]:
@@ -285,6 +314,29 @@ async def ws_stop(
 
 @_command(
     {
+        vol.Required("type"): "parkstart/guest/homekit",
+        vol.Required("entry_id"): str,
+        vol.Required("plate"): str,
+        vol.Optional("permit_id"): int,
+        vol.Required("enabled"): bool,
+    }
+)
+async def ws_guest_homekit(
+    hass: HomeAssistant, coordinator: ParkStartCoordinator, msg: dict[str, Any]
+) -> None:
+    bridge = homekit.bridge(hass, coordinator.config_entry.options.get(CONF_HOMEKIT_BRIDGE))
+    if bridge is None:
+        raise HomeAssistantError("Choose a HomeKit bridge in the ParkStart options first")
+    plate = coordinator.find_plate(msg["plate"], msg.get("permit_id"))
+    if plate is None:
+        raise HomeAssistantError(f"{normalize_plate(msg['plate'])} is not a saved guest")
+    homekit.async_set_shown(hass, bridge, _guest_entities(hass, coordinator, plate), msg["enabled"])
+    # HomeKit's options are not ParkStart's: tell open pages to show the change.
+    hass.bus.async_fire("parkstart_accounts_changed")
+
+
+@_command(
+    {
         vol.Required("type"): "parkstart/schedule/next",
         vol.Required("entry_id"): str,
         vol.Required("series_key"): str,
@@ -356,6 +408,7 @@ COMMANDS = (
     ws_guest_settings,
     ws_start,
     ws_stop,
+    ws_guest_homekit,
     ws_schedule_next,
     ws_schedule_refresh,
     ws_create_calendar,

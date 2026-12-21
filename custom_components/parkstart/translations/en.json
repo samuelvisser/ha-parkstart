@@ -50,7 +50,8 @@
           "lookahead_days": "Look ahead in calendars",
           "scan_interval": "Update interval",
           "sign_in_pause": "Pause after a login elsewhere",
-          "start_delay": "Undo time for guest switches"
+          "start_delay": "Undo time for guest switches",
+          "homekit_bridge": "HomeKit bridge for guests"
         },
         "data_description": {
           "default_end": "Until the end of the day, or for the duration below.",
@@ -59,7 +60,8 @@
           "calendars": "Every event in these calendars is a visit: its title is a guest's name as saved in ParkStart, or a licence plate. Parking starts when the visit starts and ends when it ends.",
           "lookahead_days": "How far ahead to look for the next visit of each schedule.",
           "sign_in_pause": "ParkStart allows one login at a time: logging in here signs you out on the website or app, and the other way round. After someone logs in elsewhere, updates wait this long before logging in again. Starting and stopping parking never waits.",
-          "start_delay": "A guest switch waits this long before it really starts (paid) parking. Turn it off within this time and nothing is started. 0 starts at once. Schedules, arrivals and actions never wait."
+          "start_delay": "A guest switch waits this long before it really starts (paid) parking. Turn it off within this time and nothing is started. 0 starts at once. Schedules, arrivals and actions never wait.",
+          "homekit_bridge": "Shows a HomeKit button for each guest on the ParkStart page, which puts the guest's switch (and the next-visit switch of their schedules) on this bridge. Leave empty to turn it off."
         }
       },
       "products": {
