@@ -45,6 +45,8 @@ const TEXT = {
     none: "None",
     onWifi: "On your Wi-Fi now (newest first)",
     allDevices: "Everything else",
+    selected: "Picked",
+    search: "Search devices",
     joined: "joined {time}",
     leaveDelay: "Stop after leaving (minutes)",
     save: "Save",
@@ -113,6 +115,8 @@ const TEXT = {
     none: "Geen",
     onWifi: "Nu op je wifi (nieuwste eerst)",
     allDevices: "Overige",
+    selected: "Gekozen",
+    search: "Zoek apparaten",
     joined: "verbonden {time}",
     leaveDelay: "Stoppen na vertrek (minuten)",
     save: "Opslaan",
@@ -270,38 +274,43 @@ class ParkStartPanel extends HTMLElement {
     return rule;
   }
 
+  // A searchable checkbox list: a native multiple <select> is unusable on phones
+  // ("0 items" behind a wheel) and as wide as its longest device name.
   _arrivalOptions(selected = []) {
     const states = this._hass?.states || {};
-    const name = (id) => states[id].attributes.friendly_name || id;
+    const name = (id) => states[id]?.attributes.friendly_name || id;
     const option = (id, extra = "") =>
-      `<option value="${esc(id)}" ${selected.includes(id) ? "selected" : ""}>${esc(name(id))}${extra} (${esc(
-        id,
-      )})</option>`;
+      `<label class="pick" data-search="${esc(`${name(id)} ${id}`.toLowerCase())}">
+        <input type="checkbox" name="arrival_entities" value="${esc(id)}" ${selected.includes(id) ? "checked" : ""}>
+        <span><span class="pick-name">${esc(name(id))}${esc(extra)}</span>
+        <span class="pick-id">${esc(id)}</span></span>
+      </label>`;
     const ids = Object.keys(states).filter((id) => /^(device_tracker|person|binary_sensor)\./.test(id));
     // Devices on the home network now, newest first: a guest who just joined
-    // the Wi-Fi is at the top.
+    // the Wi-Fi is at the top. Devices already picked come first of all.
     const online = ids
       .filter(
         (id) =>
+          !selected.includes(id) &&
           id.startsWith("device_tracker.") &&
           states[id].state === "home" &&
           states[id].attributes.source_type === "router",
       )
       .sort((a, b) => (states[b].last_changed || "").localeCompare(states[a].last_changed || ""));
     const others = ids
-      .filter((id) => !online.includes(id))
+      .filter((id) => !online.includes(id) && !selected.includes(id))
       .sort((a, b) => name(a).localeCompare(name(b)));
     const since = (id) => {
       const changed = states[id].last_changed;
       return changed ? ` · ${this._fmt("joined", { time: this._time(changed) })}` : "";
     };
-    const groups = [];
-    if (online.length)
-      groups.push(
-        `<optgroup label="${esc(this._t.onWifi)}">${online.map((id) => option(id, since(id))).join("")}</optgroup>`,
-      );
-    groups.push(`<optgroup label="${esc(this._t.allDevices)}">${others.map((id) => option(id)).join("")}</optgroup>`);
-    return groups.join("");
+    const group = (title, items) =>
+      items.length ? `<div class="pick-group"><div class="pick-title">${esc(title)}</div>${items.join("")}</div>` : "";
+    return [
+      group(this._t.selected, selected.map((id) => option(id))),
+      group(this._t.onWifi, online.map((id) => option(id, since(id)))),
+      group(this._t.allDevices, others.map((id) => option(id))),
+    ].join("");
   }
 
   // -- rendering -------------------------------------------------------------
@@ -411,12 +420,12 @@ class ParkStartPanel extends HTMLElement {
     const settings = this._open[key]
       ? `<form class="settings" data-action="save-settings" ${data}>
           <p class="muted">${esc(t.arrivalHelp)}</p>
-          <label>${esc(t.arrivalDevice)}
-            <select name="arrival_entities" multiple size="8">${this._arrivalOptions(
-              guest.arrival_entities,
-            )}</select>
+          <div class="field">
+            <span>${esc(t.arrivalDevice)}</span>
+            <input type="search" data-filter placeholder="${esc(t.search)}">
+            <div class="picks">${this._arrivalOptions(guest.arrival_entities)}</div>
             <span class="muted">${esc(t.multipleHelp)}</span>
-          </label>
+          </div>
           <label>${esc(t.leaveDelay)}
             <input name="leave_delay" type="number" min="0" max="1440" value="${esc(guest.leave_delay)}">
           </label>
@@ -586,6 +595,17 @@ class ParkStartPanel extends HTMLElement {
         this._click(button);
       }),
     );
+    root.querySelectorAll("input[data-filter]").forEach((input) =>
+      input.addEventListener("input", () => {
+        const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
+        input.parentElement.querySelectorAll(".pick").forEach((pick) => {
+          pick.hidden = !words.every((word) => pick.dataset.search.includes(word));
+        });
+        input.parentElement.querySelectorAll(".pick-group").forEach((group) => {
+          group.hidden = !group.querySelector(".pick:not([hidden])");
+        });
+      }),
+    );
     root.querySelectorAll('input[data-action="next"]').forEach((input) =>
       input.addEventListener("change", () =>
         this._call({
@@ -664,8 +684,8 @@ class ParkStartPanel extends HTMLElement {
     } else if (action === "save-settings") {
       await this._call({
         ...this._guestMessage(form, "parkstart/guest/settings"),
-        arrival_entities: [...form.querySelector('select[name="arrival_entities"]').selectedOptions].map(
-          (o) => o.value,
+        arrival_entities: [...form.querySelectorAll('input[name="arrival_entities"]:checked')].map(
+          (box) => box.value,
         ),
         leave_delay: Number(values.leave_delay || 0),
       });
@@ -702,7 +722,10 @@ const STYLE = `
     background: var(--app-header-background-color, var(--primary-color, #03a9f4));
     color: var(--app-header-text-color, white); font-size: 20px; }
   .title { margin-left: 8px; }
-  main { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  main { max-width: 900px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: minmax(0, 1fr);
+    gap: 16px; }
+  .card, .guest, .guest-main, .actions, .settings { min-width: 0; }
+  .guest-text, .settings { overflow-wrap: anywhere; }
   .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
     box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); padding: 16px; }
   h2 { margin: 0 0 12px; font-size: 18px; font-weight: 500; }
@@ -738,6 +761,18 @@ const STYLE = `
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .add { margin-top: 12px; }
   .settings { margin: 12px 0 0 88px; display: grid; gap: 8px; max-width: 520px; }
+  .settings p { margin: 0; }
+  .field { display: grid; gap: 6px; font-size: 13px; color: var(--secondary-text-color); }
+  .picks { max-height: 320px; overflow-y: auto; border: 1px solid var(--divider-color); border-radius: 6px;
+    -webkit-overflow-scrolling: touch; }
+  .pick-group[hidden], .pick[hidden] { display: none; }
+  .pick-title { position: sticky; top: 0; background: var(--secondary-background-color); padding: 6px 10px;
+    font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .5px; }
+  .settings .pick { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; cursor: pointer;
+    border-top: 1px solid var(--divider-color); color: var(--primary-text-color); font-size: 14px; }
+  .pick input { width: 20px; height: 20px; margin: 0; flex: none; }
+  .pick-name { display: block; }
+  .pick-id { display: block; font-size: 12px; color: var(--secondary-text-color); }
   .settings label, .grid label { display: grid; gap: 4px; font-size: 13px; color: var(--secondary-text-color); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px;
     align-items: end; }
