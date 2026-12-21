@@ -25,7 +25,7 @@ from .fake_portal import EMAIL, PASSWORD, PortalState
 
 
 def test_portal_url() -> None:
-    assert portal_url("Gouda") == "https://parkstart-gouda.parkpermit.eu"
+    assert portal_url("Example") == "https://parkstart-example.parkpermit.eu"
     assert portal_url("Alphen aan den Rijn") == ("https://parkstart-alphenaandenrijn.parkpermit.eu")
     assert portal_url("https://parkstart-x.parkpermit.eu/Customer") == (
         "https://parkstart-x.parkpermit.eu"

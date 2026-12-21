@@ -75,7 +75,7 @@ of the guest's schedules, and device triggers (parking started, ended, failed, t
 guest only. The device's *Activity* lists the guest's parking sessions: when parking started and
 until when (and whether automatically), when it stopped and what it cost, a time limit that
 stopped it, and scheduled parking that could not start. Guests are called after the
-account and the guest, such as *Parking Visitor A*; an optional *Guest switch name* template in the
+account and the guest, such as *Parking Visitor A*; an optional *Guest name* template in the
 options sets the whole name instead, such as `{{ name }} parking` (variables: `name`, `label`,
 `plate`, `account`). HomeKit, Google Home and voice assistants use that name too; the Home app may
 keep the old name of a switch it already has until you remove it from HomeKit and add it again.
