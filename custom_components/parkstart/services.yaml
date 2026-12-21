@@ -100,9 +100,10 @@ set_guest:
       example: "XX-123-X"
       selector:
         text:
-    arrival_entity:
+    arrival_entities:
       selector:
         entity:
+          multiple: true
           domain:
             - device_tracker
             - person

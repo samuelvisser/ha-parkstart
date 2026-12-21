@@ -13,14 +13,20 @@ from custom_components.parkstart.const import DOMAIN
 from .fake_portal import PortalState
 
 PHONE = "device_tracker.guest_phone"
+PHONE_2 = "device_tracker.guest_partner_phone"
 
 
 async def _set_arrival(hass: HomeAssistant) -> None:
     hass.states.async_set(PHONE, "not_home")
+    hass.states.async_set(PHONE_2, "not_home")
     await hass.services.async_call(
         DOMAIN,
         "set_guest",
-        {"entity_id": "switch.parking_visitor_a", "arrival_entity": PHONE, "leave_delay": 10},
+        {
+            "entity_id": "switch.parking_visitor_a",
+            "arrival_entities": [PHONE, PHONE_2],
+            "leave_delay": 10,
+        },
         blocking=True,
     )
     await hass.async_block_till_done()
@@ -32,7 +38,10 @@ async def test_arrival_and_departure(
     portal_state: PortalState,
 ) -> None:
     await _set_arrival(hass)
-    assert hass.states.get("switch.parking_visitor_a").attributes["arrival_entity"] == PHONE
+    assert hass.states.get("switch.parking_visitor_a").attributes["arrival_entities"] == [
+        PHONE,
+        PHONE_2,
+    ]
 
     hass.states.async_set(PHONE, "home")
     await hass.async_block_till_done()
@@ -55,7 +64,12 @@ async def test_arrival_and_departure(
         assert timers == []
         assert len(portal_state.starts) == 1
 
+        # The second phone arrives and the first leaves: still here.
+        hass.states.async_set(PHONE_2, "home")
         hass.states.async_set(PHONE, "not_home")
+        await hass.async_block_till_done()
+        assert timers == []
+        hass.states.async_set(PHONE_2, "not_home")
         await hass.async_block_till_done()
         _, stop = timers[0]
         await stop(None)

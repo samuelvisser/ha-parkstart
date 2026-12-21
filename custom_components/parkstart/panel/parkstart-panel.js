@@ -32,9 +32,10 @@ const TEXT = {
     plate: "Licence plate",
     name: "Name",
     add: "Add",
-    arrivalDevice: "Arrival device",
+    arrivalDevice: "Arrival devices",
+    multipleHelp: "Pick one or more, for example the phones of everyone who comes in this car. Pick none to turn arrival off.",
     arrivalHelp:
-      "Parking starts when this device comes home, such as the guest's phone on your Wi-Fi, and stops when it has been away for the delay below. Parking started any other way is never stopped by it.",
+      "Parking starts when one of these devices comes home, such as the guest's phone on your Wi-Fi, and stops once all of them have been away for the delay below. Parking started any other way is never stopped by it.",
     none: "None",
     onWifi: "On your Wi-Fi now (newest first)",
     allDevices: "Everything else",
@@ -93,9 +94,10 @@ const TEXT = {
     plate: "Kenteken",
     name: "Naam",
     add: "Toevoegen",
-    arrivalDevice: "Aankomstapparaat",
+    arrivalDevice: "Aankomstapparaten",
+    multipleHelp: "Kies er één of meer, bijvoorbeeld de telefoons van iedereen die met deze auto komt. Kies er geen om aankomst uit te zetten.",
     arrivalHelp:
-      "Parkeren start zodra dit apparaat thuiskomt, zoals de telefoon van de gast op je wifi, en stopt als het de vertraging hieronder weg is. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
+      "Parkeren start zodra een van deze apparaten thuiskomt, zoals de telefoon van de gast op je wifi, en stopt als ze allemaal de vertraging hieronder weg zijn. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
     none: "Geen",
     onWifi: "Nu op je wifi (nieuwste eerst)",
     allDevices: "Overige",
@@ -256,11 +258,11 @@ class ParkStartPanel extends HTMLElement {
     return rule;
   }
 
-  _arrivalOptions(selected) {
+  _arrivalOptions(selected = []) {
     const states = this._hass?.states || {};
     const name = (id) => states[id].attributes.friendly_name || id;
     const option = (id, extra = "") =>
-      `<option value="${esc(id)}" ${id === selected ? "selected" : ""}>${esc(name(id))}${extra} (${esc(
+      `<option value="${esc(id)}" ${selected.includes(id) ? "selected" : ""}>${esc(name(id))}${extra} (${esc(
         id,
       )})</option>`;
     const ids = Object.keys(states).filter((id) => /^(device_tracker|person|binary_sensor)\./.test(id));
@@ -281,7 +283,7 @@ class ParkStartPanel extends HTMLElement {
       const changed = states[id].last_changed;
       return changed ? ` · ${this._fmt("joined", { time: this._time(changed) })}` : "";
     };
-    const groups = [`<option value="">${esc(this._t.none)}</option>`];
+    const groups = [];
     if (online.length)
       groups.push(
         `<optgroup label="${esc(this._t.onWifi)}">${online.map((id) => option(id, since(id))).join("")}</optgroup>`,
@@ -373,11 +375,12 @@ class ParkStartPanel extends HTMLElement {
     const planned = guest.planned
       .map((p) => `<span class="muted">${esc(this._fmt("planned", { time: this._time(p.start) }))}</span>`)
       .join(" ");
-    const arrival = guest.arrival_entity
-      ? `<span class="chip">📶 ${esc(
-          this._hass.states[guest.arrival_entity]?.attributes.friendly_name || guest.arrival_entity,
-        )}</span>`
-      : "";
+    const arrival = guest.arrival_entities
+      .map(
+        (id) =>
+          `<span class="chip">📶 ${esc(this._hass.states[id]?.attributes.friendly_name || id)}</span>`,
+      )
+      .join(" ");
     const data = `data-entry="${esc(account.entry_id)}" data-plate="${esc(guest.plate)}" data-permit="${esc(
       guest.permit_id,
     )}"`;
@@ -385,7 +388,10 @@ class ParkStartPanel extends HTMLElement {
       ? `<form class="settings" data-action="save-settings" ${data}>
           <p class="muted">${esc(t.arrivalHelp)}</p>
           <label>${esc(t.arrivalDevice)}
-            <select name="arrival_entity">${this._arrivalOptions(guest.arrival_entity)}</select>
+            <select name="arrival_entities" multiple size="8">${this._arrivalOptions(
+              guest.arrival_entities,
+            )}</select>
+            <span class="muted">${esc(t.multipleHelp)}</span>
           </label>
           <label>${esc(t.leaveDelay)}
             <input name="leave_delay" type="number" min="0" max="1440" value="${esc(guest.leave_delay)}">
@@ -613,7 +619,9 @@ class ParkStartPanel extends HTMLElement {
     } else if (action === "save-settings") {
       await this._call({
         ...this._guestMessage(form, "parkstart/guest/settings"),
-        arrival_entity: values.arrival_entity || null,
+        arrival_entities: [...form.querySelector('select[name="arrival_entities"]').selectedOptions].map(
+          (o) => o.value,
+        ),
         leave_delay: Number(values.leave_delay || 0),
       });
       if (!this._error) {

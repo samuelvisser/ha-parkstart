@@ -10,7 +10,7 @@
           "password": "Wachtwoord"
         },
         "data_description": {
-          "portal": "De naam van de gemeente, zoals Gouda, of het volledige adres van het portaal, zoals https://parkstart-gouda.parkpermit.eu."
+          "portal": "De naam van de gemeente, zoals Gouda, of het volledige adres van het portaal, zoals {example_url}."
         }
       },
       "reauth_confirm": {
@@ -197,10 +197,6 @@
           "name": "Kenteken",
           "description": "Een kenteken in plaats van een gastschakelaar."
         },
-        "arrival_entity": {
-          "name": "Aankomstapparaat",
-          "description": "Een device tracker, persoon of binaire sensor die thuis of aan is zolang de gast er is. Leeg zet aankomst uit."
-        },
         "leave_delay": {
           "name": "Stoppen na vertrek",
           "description": "Minuten dat het apparaat weg moet zijn voordat parkeren dat bij aankomst startte stopt."
@@ -212,6 +208,10 @@
         "permit_id": {
           "name": "Vergunning",
           "description": "Alleen nodig als het account meer dan één vergunning heeft."
+        },
+        "arrival_entities": {
+          "name": "Aankomstapparaten",
+          "description": "Device trackers, personen of binaire sensoren die thuis of aan zijn zolang de gast er is, zoals hun telefoons op je wifi. De eerste die aankomt start parkeren; het stopt als ze allemaal weg zijn. Leeg zet aankomst uit."
         }
       }
     }

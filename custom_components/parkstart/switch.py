@@ -117,9 +117,9 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
             "session_start": running.start.isoformat() if running else None,
             "session_end": running.end.isoformat() if running else None,
             "cost": running.cost if running else None,
-            "arrival_entity": self.coordinator.guests.get(plate.plate).arrival_entity
+            "arrival_entities": list(self.coordinator.guests.get(plate.plate).arrival_entities)
             if self.coordinator.guests
-            else None,
+            else [],
             "planned_sessions": [
                 {"start": s.start.isoformat(), "end": s.end.isoformat()} for s in planned
             ],

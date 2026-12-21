@@ -76,7 +76,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                     for s in coordinator.sessions_for(plate.plate, plate.permit_id)
                     if s.start > now
                 ],
-                "arrival_entity": settings.arrival_entity,
+                "arrival_entities": list(settings.arrival_entities),
                 "leave_delay": settings.leave_delay,
             }
         )
@@ -231,7 +231,7 @@ async def ws_remove_guest(
         vol.Required("type"): "parkstart/guest/settings",
         vol.Required("entry_id"): str,
         vol.Required("plate"): str,
-        vol.Optional("arrival_entity"): vol.Any(None, "", cv.entity_id),
+        vol.Optional("arrival_entities"): vol.Any(None, cv.entity_ids),
         vol.Optional("leave_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
     }
 )
@@ -243,7 +243,7 @@ async def ws_guest_settings(
     await coordinator.guests.async_set(
         msg["plate"],
         GuestSettings(
-            arrival_entity=msg.get("arrival_entity", current.arrival_entity) or None,
+            arrival_entities=tuple(msg.get("arrival_entities", current.arrival_entities) or ()),
             leave_delay=msg.get("leave_delay", current.leave_delay),
         ),
     )

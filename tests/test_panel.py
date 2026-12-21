@@ -45,7 +45,7 @@ async def test_overview_and_actions(
             "type": "parkstart/guest/settings",
             "entry_id": entry.entry_id,
             "plate": "AB123C",
-            "arrival_entity": "device_tracker.cleaner_phone",
+            "arrival_entities": ["device_tracker.cleaner_phone"],
             "leave_delay": 15,
         }
     )
@@ -53,7 +53,7 @@ async def test_overview_and_actions(
         pass
     assert msg["success"], msg
     settings = entry.runtime_data.guests.get("AB123C")
-    assert settings.arrival_entity == "device_tracker.cleaner_phone"
+    assert settings.arrival_entities == ("device_tracker.cleaner_phone",)
     assert settings.leave_delay == 15
 
     await client.send_json_auto_id(

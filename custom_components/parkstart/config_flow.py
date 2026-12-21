@@ -127,6 +127,7 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
                 ),
                 user_input,
             ),
+            description_placeholders={"example_url": PORTAL_URL_TEMPLATE.format(slug="gouda")},
             errors=errors,
         )
 

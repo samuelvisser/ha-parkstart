@@ -1,8 +1,9 @@
 """Guest settings, and starting parking when a guest's device arrives.
 
-A guest can have an arrival entity, such as the device tracker of their phone
-on the home Wi-Fi. When it comes home, parking starts. When it has been away
-for the guest's leave delay, parking that arrival started stops again.
+A guest can have arrival entities, such as the device trackers of their phones
+on the home Wi-Fi. When one of them comes home, parking starts. Once all of
+them have been away for the guest's leave delay, parking that arrival started
+stops again.
 Parking started any other way (a switch, a schedule, the app) is never stopped
 by a departure.
 """
@@ -10,7 +11,7 @@ by a departure.
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -37,15 +38,18 @@ DEFAULT_LEAVE_DELAY_MINUTES = 30
 class GuestSettings:
     """What Home Assistant keeps about a guest besides what ParkStart stores."""
 
-    arrival_entity: str | None = None
+    arrival_entities: tuple[str, ...] = ()
     leave_delay: int = DEFAULT_LEAVE_DELAY_MINUTES
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GuestSettings:
         return cls(
-            arrival_entity=data.get("arrival_entity") or None,
+            arrival_entities=tuple(dict.fromkeys(data.get("arrival_entities") or [])),
             leave_delay=int(data.get("leave_delay", DEFAULT_LEAVE_DELAY_MINUTES)),
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"arrival_entities": list(self.arrival_entities), "leave_delay": self.leave_delay}
 
 
 class GuestManager:
@@ -88,8 +92,9 @@ class GuestManager:
 
     async def async_set(self, plate: str, settings: GuestSettings) -> None:
         """Change a guest's settings."""
-        if settings.arrival_entity and self.hass.states.get(settings.arrival_entity) is None:
-            raise HomeAssistantError(f"{settings.arrival_entity} does not exist")
+        for entity_id in settings.arrival_entities:
+            if self.hass.states.get(entity_id) is None:
+                raise HomeAssistantError(f"{entity_id} does not exist")
         key = normalize_plate(plate)
         if settings == GuestSettings():
             self.settings.pop(key, None)
@@ -101,7 +106,7 @@ class GuestManager:
     def _save(self) -> None:
         self._store.async_delay_save(
             lambda: {
-                "guests": {plate: asdict(s) for plate, s in self.settings.items()},
+                "guests": {plate: s.to_dict() for plate, s in self.settings.items()},
                 "arrival_sessions": self._arrival_sessions,
             },
             1,
@@ -111,7 +116,7 @@ class GuestManager:
         if self._unsub_track:
             self._unsub_track()
             self._unsub_track = None
-        entities = sorted({s.arrival_entity for s in self.settings.values() if s.arrival_entity})
+        entities = sorted({e for s in self.settings.values() for e in s.arrival_entities})
         if entities:
             self._unsub_track = async_track_state_change_event(
                 self.hass, entities, self._async_state_changed
@@ -122,7 +127,7 @@ class GuestManager:
         if old is None or new is None:
             return
         entity_id = event.data["entity_id"]
-        plates = [p for p, s in self.settings.items() if s.arrival_entity == entity_id]
+        plates = [p for p, s in self.settings.items() if entity_id in s.arrival_entities]
         # Only a real move counts: coming back from unknown or unavailable (a
         # restart, a reconnect) must not start a paid session.
         if old.state in AWAY_STATES and new.state in ARRIVED_STATES:
@@ -130,7 +135,16 @@ class GuestManager:
                 await self._async_arrived(plate)
         elif old.state in ARRIVED_STATES and new.state in AWAY_STATES:
             for plate in plates:
-                self._left(plate)
+                if not self._any_home(plate):
+                    self._left(plate)
+
+    def _any_home(self, plate: str) -> bool:
+        """Whether any of the guest's arrival devices is home."""
+        for entity_id in self.get(plate).arrival_entities:
+            state = self.hass.states.get(entity_id)
+            if state is not None and state.state in ARRIVED_STATES:
+                return True
+        return False
 
     async def _async_arrived(self, plate: str) -> None:
         if cancel := self._leave_timers.pop(plate, None):

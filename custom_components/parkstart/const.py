@@ -49,7 +49,7 @@ ATTR_END_TIME: Final = "end_time"
 ATTR_DURATION: Final = "duration"
 ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_PERMIT_ID: Final = "permit_id"
-ATTR_ARRIVAL_ENTITY: Final = "arrival_entity"
+ATTR_ARRIVAL_ENTITIES: Final = "arrival_entities"
 ATTR_LEAVE_DELAY: Final = "leave_delay"
 
 SERVICE_START_PARKING: Final = "start_parking"

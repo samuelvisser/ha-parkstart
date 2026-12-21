@@ -16,7 +16,7 @@ from homeassistant.util import dt as dt_util
 from .api import normalize_plate
 from .arrival import GuestSettings
 from .const import (
-    ATTR_ARRIVAL_ENTITY,
+    ATTR_ARRIVAL_ENTITIES,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DURATION,
     ATTR_END_TIME,
@@ -60,7 +60,7 @@ SET_GUEST_SCHEMA = vol.All(
     vol.Schema(
         {
             **_PLATE_OR_ENTITY,
-            vol.Optional(ATTR_ARRIVAL_ENTITY): vol.Any(None, "", cv.entity_id),
+            vol.Optional(ATTR_ARRIVAL_ENTITIES): vol.Any(None, "", cv.entity_ids),
             vol.Optional(ATTR_LEAVE_DELAY): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
         }
     ),
@@ -178,8 +178,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
             await coordinator.guests.async_set(
                 plate,
                 GuestSettings(
-                    arrival_entity=call.data.get(ATTR_ARRIVAL_ENTITY, current.arrival_entity)
-                    or None,
+                    arrival_entities=tuple(
+                        call.data.get(ATTR_ARRIVAL_ENTITIES, current.arrival_entities) or ()
+                    ),
                     leave_delay=call.data.get(ATTR_LEAVE_DELAY, current.leave_delay),
                 ),
             )

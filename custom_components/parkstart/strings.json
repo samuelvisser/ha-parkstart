@@ -10,7 +10,7 @@
           "password": "Password"
         },
         "data_description": {
-          "portal": "The municipality's name, such as Gouda, or the full address of its portal, such as https://parkstart-gouda.parkpermit.eu."
+          "portal": "The municipality's name, such as Gouda, or the full address of its portal, such as {example_url}."
         }
       },
       "reauth_confirm": {
@@ -197,10 +197,6 @@
           "name": "Licence plate",
           "description": "A plate instead of a guest switch."
         },
-        "arrival_entity": {
-          "name": "Arrival device",
-          "description": "A device tracker, person or binary sensor that is home or on while the guest is here. Empty turns arrival off."
-        },
         "leave_delay": {
           "name": "Stop after leaving",
           "description": "Minutes the device must be away before parking that arrival started stops."
@@ -212,6 +208,10 @@
         "permit_id": {
           "name": "Permit",
           "description": "Only needed when the account has more than one permit."
+        },
+        "arrival_entities": {
+          "name": "Arrival devices",
+          "description": "Device trackers, persons or binary sensors that are home or on while the guest is here, such as their phones on your Wi-Fi. The first to arrive starts parking; it stops once all have left. Empty turns arrival off."
         }
       }
     }
