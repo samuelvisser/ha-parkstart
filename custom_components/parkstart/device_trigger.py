@@ -35,7 +35,15 @@ def _entry_id(hass: HomeAssistant, device_id: str) -> str | None:
     device = dr.async_get(hass).async_get(device_id)
     if device is None:
         return None
-    return next((ident for domain, ident in device.identifiers if domain == DOMAIN), None)
+    # Only an account's own device: guests' devices have identifiers of their own.
+    return next(
+        (
+            ident
+            for domain, ident in device.identifiers
+            if domain == DOMAIN and hass.config_entries.async_get_entry(ident)
+        ),
+        None,
+    )
 
 
 async def async_get_triggers(hass: HomeAssistant, device_id: str) -> list[dict[str, str]]:

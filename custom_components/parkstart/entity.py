@@ -7,6 +7,7 @@ from collections.abc import Callable, Iterable
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import TemplateError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.entity import Entity
@@ -15,7 +16,7 @@ from homeassistant.helpers.template import Template
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import Plate
-from .const import DOMAIN
+from .const import CONF_NAME_TEMPLATE, DOMAIN
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -53,6 +54,47 @@ def device_info(entry: ParkStartConfigEntry) -> DeviceInfo:
         entry_type=DeviceEntryType.SERVICE,
         configuration_url=entry.data.get("portal_url"),
     )
+
+
+def guest_device_id(entry: ParkStartConfigEntry, key: str) -> str:
+    """The identifier of a guest's device, by the guest's key (permit id and plate)."""
+    return f"{entry.entry_id}_guest_{key}"
+
+
+def guest_device_info(
+    hass: HomeAssistant, entry: ParkStartConfigEntry, key: str, plate: Plate | None
+) -> DeviceInfo:
+    """A guest's own device, under the account's. Its model is the licence plate, so
+    the plate shows wherever the device does, HomeKit's accessory details included.
+    Its name is the guest's, from the name template if there is one."""
+    plate_text = plate.plate if plate else key.split("_", 1)[-1]
+    name = (
+        guest_name(hass, entry.options.get(CONF_NAME_TEMPLATE), plate, entry.title)
+        if plate
+        else None
+    ) or f"{entry.title} {plate.name if plate else plate_text}"
+    return DeviceInfo(
+        identifiers={(DOMAIN, guest_device_id(entry, key))},
+        name=name,
+        manufacturer="ParkStart",
+        model=plate_text,
+        entry_type=DeviceEntryType.SERVICE,
+        via_device=(DOMAIN, entry.entry_id),
+    )
+
+
+@callback
+def remove_stale_guest_devices(
+    hass: HomeAssistant, entry: ParkStartConfigEntry, keys: Iterable[str]
+) -> None:
+    """Take the account off the devices of guests that are gone."""
+    wanted = {guest_device_id(entry, key) for key in keys}
+    prefix = guest_device_id(entry, "")
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        idents = {i for d, i in device.identifiers if d == DOMAIN and i.startswith(prefix)}
+        if idents and not idents & wanted:
+            registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
 
 
 class ParkStartEntity(CoordinatorEntity[ParkStartCoordinator]):

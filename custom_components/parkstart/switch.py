@@ -9,9 +9,14 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .api import Plate
-from .const import CONF_NAME_TEMPLATE
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
-from .entity import ParkStartEntity, device_info, guest_name, sync_dynamic_entities
+from .entity import (
+    ParkStartEntity,
+    device_info,
+    guest_device_info,
+    remove_stale_guest_devices,
+    sync_dynamic_entities,
+)
 from .schedule import ScheduleManager
 
 PARALLEL_UPDATES = 1
@@ -43,6 +48,9 @@ async def async_setup_entry(
             lambda key: GuestParkingSwitch(coordinator, key),
             async_add_entities,
             known_guests,
+        )
+        remove_stale_guest_devices(
+            hass, entry, (_plate_key(p) for p in coordinator.data.all_plates())
         )
 
     sync_guests()
@@ -78,13 +86,12 @@ class GuestParkingSwitch(ParkStartEntity, SwitchEntity):
         super().__init__(coordinator)
         self._key = key
         self._attr_unique_id = f"{coordinator.config_entry.entry_id}_guest_{key}"
-        plate = self._plate
-        entry = coordinator.config_entry
-        template = entry.options.get(CONF_NAME_TEMPLATE)
-        # Home Assistant puts the device's name (the account's) in front of it.
-        self._attr_name = (
-            guest_name(coordinator.hass, template, plate, entry.title) if plate else None
-        ) or (plate.name if plate else key.split("_", 1)[-1])
+        # Each guest has a device of its own, named after the guest; the switch is
+        # its main feature, so it goes by the device's name.
+        self._attr_name = None
+        self._attr_device_info = guest_device_info(
+            coordinator.hass, coordinator.config_entry, key, self._plate
+        )
 
     @property
     def _plate(self) -> Plate | None:
