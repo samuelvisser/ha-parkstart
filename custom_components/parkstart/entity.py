@@ -17,7 +17,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
 from .api import Plate
-from .const import CONF_NAME_TEMPLATE, DOMAIN
+from .const import CONF_NAME_TEMPLATE, DOMAIN, VERSION
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +52,7 @@ def device_info(entry: ParkStartConfigEntry) -> DeviceInfo:
         name=entry.title,
         manufacturer="ParkStart",
         model="Parking permits",
+        sw_version=VERSION,
         entry_type=DeviceEntryType.SERVICE,
         configuration_url=entry.data.get("portal_url"),
     )
@@ -103,6 +104,7 @@ def guest_device_info(
         name=name,
         manufacturer="ParkStart",
         model=plate_text,
+        sw_version=VERSION,
         entry_type=DeviceEntryType.SERVICE,
         via_device=(DOMAIN, entry.entry_id),
     )

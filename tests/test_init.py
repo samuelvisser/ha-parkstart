@@ -18,6 +18,7 @@ from custom_components.parkstart.const import (
     CONF_PORTAL,
     CONF_PORTAL_URL,
     DOMAIN,
+    VERSION,
 )
 
 from .fake_portal import EMAIL, PASSWORD, PortalState
@@ -313,6 +314,8 @@ async def test_guest_devices(
     account = devices.async_get_device(identifiers={(DOMAIN, entry.entry_id)})
     assert device.name == "Parking Visitor A"
     assert device.model == "XX000X"
+    assert device.sw_version == VERSION
+    assert account.sw_version == VERSION
     assert device.via_device_id == account.id
     assert hass.states.get("switch.parking_xx000x").name == "Parking Visitor A"
 
