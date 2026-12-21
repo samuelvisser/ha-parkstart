@@ -7,7 +7,7 @@ Never forget to register a visitor's car again: park guests from Home Assistant,
 HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone arrives.
 
 > **Starting parking costs money**, just like starting it in the ParkStart app. The integration never
-> repeats a start it is unsure about, and refuses sessions longer than a maximum you set.
+> repeats a start it is unsure about, and stops sessions that run longer than a limit you set.
 
 ## Features
 
@@ -24,8 +24,16 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
   them. Parking starts when the first comes home and stops once all have been away for a while.
 - **ParkStart page in the sidebar** to manage guests, schedules and arrival devices.
 - **Push notifications** to the phones you pick when parking starts, ends or can't start.
+- **Time limits.** Parking started by hand and parking started automatically each have a longest
+  time (a week and a day by default). A session past its limit is stopped, with a critical alert
+  that repeats until someone taps *Got it*.
+- **Long-parking reminders** to the phones you pick once a guest has been parked for a while
+  (10 hours by default), repeated every few hours (5 by default).
+- **Guest parking only.** Subscriptions, such as your own car's permanent session, never get
+  notifications, reminders or limits.
 - **Sensors** for the permit balance, this month's parking cost and the number of parked cars.
-- **Triggers** for automations: *parking started*, *parking ended* and *scheduled parking could not start*.
+- **Triggers** for automations: *parking started*, *parking ended*, *scheduled parking could not start*,
+  *parking stopped by its time limit* and *guest parked for a long time*.
 - Made for any municipality on ParkStart; in English and Dutch.
 
 ## Installation
@@ -77,6 +85,20 @@ an arrival.
 Phones use a private Wi-Fi address per network. Ask your guest to keep it fixed for your network
 (iPhone: Settings › Wi-Fi › ⓘ › Private Wi-Fi Address › Fixed).
 
+### Notifications, limits and reminders
+
+In the integration's options:
+
+- **Notify** and **Notify about**: the phones that hear when parking starts, ends or can't start,
+  and which of those you want.
+- **Longest manual parking** and **Longest automatic parking**: manual is a switch, the ParkStart
+  page, an action, the app or the website; automatic is a schedule or an arriving phone. A session
+  past its limit is stopped and a critical alert goes to the *Notify* phones, repeating (every 10
+  minutes by default) until someone taps *Got it*, which clears it on every phone.
+- **Remind about long parking after**, **Then remind every** and **Send long-parking reminders to**.
+- **Guest permits**: which permits are guest parking. Left empty, every session counts except ones
+  planned for longer than a month, which are taken to be subscriptions.
+
 ### Actions
 
 | Action | What it does |
@@ -97,8 +119,9 @@ data:
 
 ### Events
 
-`parkstart_session_started`, `parkstart_session_ended` and `parkstart_schedule_failed`, also available
-as device triggers in the automation editor.
+`parkstart_session_started`, `parkstart_session_ended`, `parkstart_schedule_failed`,
+`parkstart_limit_reached` and `parkstart_long_parking`, also available as device triggers in the
+automation editor. Session events carry `guest: false` for subscriptions.
 
 ## How it works
 

@@ -64,6 +64,9 @@ def async_setup_notifications(hass: HomeAssistant, entry: ParkStartConfigEntry) 
         data = event.data
         if data.get("config_entry_id") != entry.entry_id:
             return
+        if data.get("guest") is False:
+            # A subscription, such as the resident's own car: no news.
+            return
         language = hass.config.language.split("-")[0]
         template = MESSAGES.get(language, MESSAGES["en"])[kind]
         message = template.format(

@@ -1,4 +1,4 @@
-"""Device triggers: parking started, parking ended, scheduled parking failed."""
+"""Device triggers for parking events: started, ended, failed, limits and reminders."""
 
 from __future__ import annotations
 
@@ -11,12 +11,21 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.trigger import TriggerActionType, TriggerInfo
 from homeassistant.helpers.typing import ConfigType
 
-from .const import DOMAIN, EVENT_SCHEDULE_FAILED, EVENT_SESSION_ENDED, EVENT_SESSION_STARTED
+from .const import (
+    DOMAIN,
+    EVENT_LIMIT_REACHED,
+    EVENT_LONG_PARKING,
+    EVENT_SCHEDULE_FAILED,
+    EVENT_SESSION_ENDED,
+    EVENT_SESSION_STARTED,
+)
 
 TRIGGER_EVENTS = {
     "session_started": EVENT_SESSION_STARTED,
     "session_ended": EVENT_SESSION_ENDED,
     "schedule_failed": EVENT_SCHEDULE_FAILED,
+    "limit_reached": EVENT_LIMIT_REACHED,
+    "long_parking": EVENT_LONG_PARKING,
 }
 
 TRIGGER_SCHEMA = DEVICE_TRIGGER_BASE_SCHEMA.extend(

@@ -40,20 +40,32 @@
         "data": {
           "default_end": "Parking started from a switch lasts",
           "default_duration": "Duration",
-          "max_duration": "Maximum parking time",
+          "max_manual_hours": "Longest manual parking",
+          "max_automatic_hours": "Longest automatic parking",
+          "alert_repeat_minutes": "Repeat the stop alert every",
+          "guest_permits": "Guest permits",
           "calendars": "Schedule calendars",
-          "lookahead_days": "Look ahead in calendars",
-          "scan_interval": "Update interval",
           "notify_services": "Notify",
-          "notify_events": "Notify about"
+          "notify_events": "Notify about",
+          "remind_after_hours": "Remind about long parking after",
+          "remind_repeat_hours": "Then remind every",
+          "remind_services": "Send long-parking reminders to",
+          "lookahead_days": "Look ahead in calendars",
+          "scan_interval": "Update interval"
         },
         "data_description": {
           "default_end": "Until the end of the day, or for the duration below.",
-          "max_duration": "Starting parking for longer than this is refused, so a typo can't cost much.",
+          "max_manual_hours": "Parking started by hand (a switch, the dashboard, the app or website) is stopped after this long, with an alert to the phones under Notify.",
+          "max_automatic_hours": "Parking started by a schedule or an arriving phone is stopped after this long, with an alert to the phones under Notify.",
+          "alert_repeat_minutes": "The alert repeats until someone taps \"Got it\" on it.",
+          "guest_permits": "Notifications, reminders and limits apply only to these permits. Leave empty to include every session except ones planned for longer than a month (subscriptions, such as your own car).",
           "calendars": "Every event in these calendars is a visit: its title is a guest's name as saved in ParkStart, or a licence plate. Parking starts when the visit starts and ends when it ends.",
-          "lookahead_days": "How far ahead to look for the next visit of each schedule.",
           "notify_services": "Push a notification to these, for example your phones (notify.mobile_app_…).",
-          "notify_events": "Which parking events to notify about."
+          "notify_events": "Which parking events to notify about.",
+          "remind_after_hours": "Send a reminder once a guest has been parked this long. 0 turns reminders off.",
+          "remind_repeat_hours": "Repeat the reminder this often while the guest stays parked. 0 sends it once.",
+          "remind_services": "For example your phone (notify.mobile_app_…).",
+          "lookahead_days": "How far ahead to look for the next visit of each schedule."
         }
       }
     }
@@ -98,7 +110,9 @@
     "trigger_type": {
       "session_started": "Parking started",
       "session_ended": "Parking ended",
-      "schedule_failed": "Scheduled parking could not start"
+      "schedule_failed": "Scheduled parking could not start",
+      "limit_reached": "Parking stopped by its time limit",
+      "long_parking": "Guest parked for a long time"
     }
   },
   "exceptions": {

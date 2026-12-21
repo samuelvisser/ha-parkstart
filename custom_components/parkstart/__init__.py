@@ -11,12 +11,14 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
+from .alerts import AlertManager
 from .api import ParkStartClient
 from .arrival import GuestManager
 from .const import CONF_PORTAL_URL, DOMAIN
 from .coordinator import ParkStartConfigEntry, ParkStartCoordinator
 from .notifications import async_setup_notifications
 from .panel import async_register_panel, async_remove_panel_if_unused
+from .reminders import ReminderManager
 from .schedule import ScheduleManager
 from .services import async_setup_services
 
@@ -64,6 +66,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
     entry.async_on_unload(async_at_started(hass, start_schedule))
 
     entry.async_on_unload(async_setup_notifications(hass, entry))
+    alerts = AlertManager(hass, entry)
+    await alerts.async_setup()
+    entry.async_on_unload(alerts.async_unload)
+    reminders = ReminderManager(hass, coordinator)
+    await reminders.async_setup()
+    coordinator.reminders = reminders
+    entry.async_on_unload(reminders.async_unload)
 
     integration = await async_get_integration(hass, DOMAIN)
     await async_register_panel(hass, str(integration.version))

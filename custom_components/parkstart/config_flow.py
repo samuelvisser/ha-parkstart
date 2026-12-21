@@ -18,6 +18,7 @@ from homeassistant.helpers.selector import (
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
     TextSelector,
@@ -28,21 +29,31 @@ from homeassistant.util import slugify
 
 from .api import ParkStartAuthError, ParkStartCaptchaError, ParkStartClient, ParkStartError
 from .const import (
+    CONF_ALERT_REPEAT_MINUTES,
     CONF_CALENDARS,
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
+    CONF_GUEST_PERMITS,
     CONF_LOOKAHEAD_DAYS,
-    CONF_MAX_DURATION,
+    CONF_MAX_AUTOMATIC_HOURS,
+    CONF_MAX_MANUAL_HOURS,
     CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_SERVICES,
     CONF_PORTAL,
     CONF_PORTAL_URL,
+    CONF_REMIND_AFTER_HOURS,
+    CONF_REMIND_REPEAT_HOURS,
+    CONF_REMIND_SERVICES,
     CONF_SCAN_INTERVAL,
+    DEFAULT_ALERT_REPEAT_MINUTES,
     DEFAULT_DURATION_HOURS,
     DEFAULT_END_END_OF_DAY,
     DEFAULT_END_OPTIONS,
     DEFAULT_LOOKAHEAD_DAYS,
-    DEFAULT_MAX_DURATION_HOURS,
+    DEFAULT_MAX_AUTOMATIC_HOURS,
+    DEFAULT_MAX_MANUAL_HOURS,
+    DEFAULT_REMIND_AFTER_HOURS,
+    DEFAULT_REMIND_REPEAT_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
     NOTIFY_EVENT_TYPES,
@@ -50,6 +61,18 @@ from .const import (
 )
 
 DEFAULT_TITLE = "Parking"
+
+
+def _hours(*, max_hours: float, minimum: float = 1) -> NumberSelector:
+    return NumberSelector(
+        NumberSelectorConfig(
+            min=minimum,
+            max=max_hours,
+            step=0.5,
+            unit_of_measurement="h",
+            mode=NumberSelectorMode.BOX,
+        )
+    )
 
 
 def portal_url(value: str) -> str:
@@ -181,6 +204,12 @@ class ParkStartOptionsFlow(OptionsFlow):
             for name in self.hass.services.async_services_for_domain("notify")
             if name not in ("send_message", "persistent_notification")
         )
+        coordinator = getattr(self.config_entry, "runtime_data", None)
+        data = getattr(coordinator, "data", None)
+        permits = [
+            SelectOptionDict(value=str(permit.permit_id), label=permit.title)
+            for permit in (data.permits.values() if data else [])
+        ]
         schema = vol.Schema(
             {
                 vol.Required(
@@ -204,17 +233,28 @@ class ParkStartOptionsFlow(OptionsFlow):
                     )
                 ),
                 vol.Required(
-                    CONF_MAX_DURATION,
-                    default=options.get(CONF_MAX_DURATION, DEFAULT_MAX_DURATION_HOURS),
+                    CONF_MAX_MANUAL_HOURS,
+                    default=options.get(CONF_MAX_MANUAL_HOURS, DEFAULT_MAX_MANUAL_HOURS),
+                ): _hours(max_hours=24 * 31),
+                vol.Required(
+                    CONF_MAX_AUTOMATIC_HOURS,
+                    default=options.get(CONF_MAX_AUTOMATIC_HOURS, DEFAULT_MAX_AUTOMATIC_HOURS),
+                ): _hours(max_hours=24 * 31),
+                vol.Required(
+                    CONF_ALERT_REPEAT_MINUTES,
+                    default=options.get(CONF_ALERT_REPEAT_MINUTES, DEFAULT_ALERT_REPEAT_MINUTES),
                 ): NumberSelector(
                     NumberSelectorConfig(
                         min=1,
-                        max=24 * 31,
+                        max=120,
                         step=1,
-                        unit_of_measurement="h",
+                        unit_of_measurement="min",
                         mode=NumberSelectorMode.BOX,
                     )
                 ),
+                vol.Optional(
+                    CONF_GUEST_PERMITS, default=options.get(CONF_GUEST_PERMITS, [])
+                ): SelectSelector(SelectSelectorConfig(options=permits, multiple=True)),
                 vol.Optional(
                     CONF_CALENDARS, default=options.get(CONF_CALENDARS, [])
                 ): EntitySelector(EntitySelectorConfig(domain="calendar", multiple=True)),
@@ -232,6 +272,19 @@ class ParkStartOptionsFlow(OptionsFlow):
                         multiple=True,
                         translation_key=CONF_NOTIFY_EVENTS,
                     )
+                ),
+                vol.Required(
+                    CONF_REMIND_AFTER_HOURS,
+                    default=options.get(CONF_REMIND_AFTER_HOURS, DEFAULT_REMIND_AFTER_HOURS),
+                ): _hours(max_hours=24 * 31, minimum=0),
+                vol.Required(
+                    CONF_REMIND_REPEAT_HOURS,
+                    default=options.get(CONF_REMIND_REPEAT_HOURS, DEFAULT_REMIND_REPEAT_HOURS),
+                ): _hours(max_hours=24 * 7, minimum=0),
+                vol.Optional(
+                    CONF_REMIND_SERVICES, default=options.get(CONF_REMIND_SERVICES, [])
+                ): SelectSelector(
+                    SelectSelectorConfig(options=notify_services, multiple=True, custom_value=True)
                 ),
                 vol.Required(
                     CONF_LOOKAHEAD_DAYS,

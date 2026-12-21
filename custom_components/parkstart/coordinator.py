@@ -29,23 +29,33 @@ from .api import (
 from .const import (
     CONF_DEFAULT_DURATION,
     CONF_DEFAULT_END,
-    CONF_MAX_DURATION,
+    CONF_GUEST_PERMITS,
+    CONF_MAX_AUTOMATIC_HOURS,
+    CONF_MAX_MANUAL_HOURS,
     CONF_SCAN_INTERVAL,
     DEFAULT_DURATION_HOURS,
     DEFAULT_END_DURATION,
     DEFAULT_END_END_OF_DAY,
-    DEFAULT_MAX_DURATION_HOURS,
+    DEFAULT_MAX_AUTOMATIC_HOURS,
+    DEFAULT_MAX_MANUAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
     DOMAIN,
+    EVENT_LIMIT_REACHED,
     EVENT_SESSION_ENDED,
     EVENT_SESSION_STARTED,
+    KIND_AUTOMATIC,
+    KIND_MANUAL,
 )
 
 if TYPE_CHECKING:
     from .arrival import GuestManager
+    from .reminders import ReminderManager
     from .schedule import ScheduleManager
 
 _LOGGER = logging.getLogger(__name__)
+
+# A session planned for longer than this is a subscription, not a guest.
+SUBSCRIPTION_SPAN = timedelta(days=31)
 
 type ParkStartConfigEntry = ConfigEntry[ParkStartCoordinator]
 
@@ -72,6 +82,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
     config_entry: ParkStartConfigEntry
     schedule: ScheduleManager | None = None
     guests: GuestManager | None = None
+    reminders: ReminderManager | None = None
 
     def __init__(
         self, hass: HomeAssistant, entry: ParkStartConfigEntry, client: ParkStartClient
@@ -90,14 +101,106 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         self._cost_store: Store[dict[str, float | str]] = Store(
             hass, 1, f"{DOMAIN}.{entry.entry_id}.costs"
         )
+        self._kind_store: Store[dict[str, str]] = Store(
+            hass, 1, f"{DOMAIN}.{entry.entry_id}.session_kinds"
+        )
+        # Session id -> how it was started (manual or automatic), for its limit.
+        self.session_kinds: dict[int, str] = {}
+        self._pending_kind: dict[str, str] = {}
+        self._limit_timer: CALLBACK_TYPE | None = None
         self.cost_month: str = dt_util.now().strftime("%Y-%m")
         self.cost_total: float = 0.0
 
     async def async_load_costs(self) -> None:
-        """Load the running total of this month's parking costs."""
+        """Load the running total of this month's parking costs, and session kinds."""
         stored = await self._cost_store.async_load() or {}
         if stored.get("month") == self.cost_month:
             self.cost_total = float(stored.get("total", 0.0))
+        kinds = await self._kind_store.async_load() or {}
+        self.session_kinds = {int(k): v for k, v in kinds.items()}
+
+    def _save_kinds(self) -> None:
+        self._kind_store.async_delay_save(
+            lambda: {str(k): v for k, v in self.session_kinds.items()}, 1
+        )
+
+    # -- guest parking ---------------------------------------------------------
+
+    def is_guest_session(self, session: ParkingSession) -> bool:
+        """Whether a session is guest parking, not a subscription such as a
+        resident's own car that is parked all the time.
+
+        When the options name the guest permits, only those count. Otherwise
+        every session counts, except ones planned for longer than a month."""
+        chosen = self.config_entry.options.get(CONF_GUEST_PERMITS)
+        if chosen:
+            return str(session.permit_id) in {str(p) for p in chosen}
+        return session.end - session.start <= SUBSCRIPTION_SPAN
+
+    def guest_sessions(self, data: ParkStartData | None = None) -> list[ParkingSession]:
+        """Running and planned guest sessions, without subscriptions."""
+        data = data or self.data
+        if data is None:
+            return []
+        return [s for s in data.sessions if self.is_guest_session(s)]
+
+    # -- time limits -----------------------------------------------------------
+
+    def limit_for(self, kind: str) -> timedelta:
+        """How long a session of this kind may last."""
+        options = self.config_entry.options
+        if kind == KIND_AUTOMATIC:
+            hours = options.get(CONF_MAX_AUTOMATIC_HOURS, DEFAULT_MAX_AUTOMATIC_HOURS)
+        else:
+            hours = options.get(CONF_MAX_MANUAL_HOURS, DEFAULT_MAX_MANUAL_HOURS)
+        return timedelta(hours=hours)
+
+    def deadline(self, session: ParkingSession) -> datetime:
+        """When the session must stop at the latest. Sessions started in the app
+        or website count as manual."""
+        kind = self.session_kinds.get(session.session_id, KIND_MANUAL)
+        return session.start + self.limit_for(kind)
+
+    def _schedule_limit_timer(self, data: ParkStartData) -> None:
+        if self._limit_timer:
+            self._limit_timer()
+            self._limit_timer = None
+        due = [self.deadline(s) for s in self.guest_sessions(data) if s.end > self.deadline(s)]
+        if due:
+            self._limit_timer = async_track_point_in_utc_time(
+                self.hass, self._async_enforce_limits, max(min(due), dt_util.utcnow())
+            )
+
+    async def _async_enforce_limits(self, _now: datetime | None = None) -> None:
+        """Stop every session that has passed its time limit."""
+        self._limit_timer = None
+        if self.data is None:
+            return
+        now = dt_util.utcnow()
+        stopped = False
+        for session in self.guest_sessions():
+            deadline = self.deadline(session)
+            if session.end <= deadline or now < deadline:
+                continue
+            kind = self.session_kinds.get(session.session_id, KIND_MANUAL)
+            self._pending_source[f"stop:{session.session_id}"] = SOURCE_HOME_ASSISTANT
+            try:
+                await self.client.async_stop_session(session.session_id)
+            except ParkStartError as err:
+                _LOGGER.error("Could not stop parking that passed its limit: %s", err)
+                continue
+            stopped = True
+            _LOGGER.warning("Stopped parking for %s: it passed the %s limit", session.plate, kind)
+            self.hass.bus.async_fire(
+                EVENT_LIMIT_REACHED,
+                {
+                    **self._event_data(session, SOURCE_HOME_ASSISTANT),
+                    "kind": kind,
+                    "limit_hours": self.limit_for(kind).total_seconds() / 3600,
+                },
+            )
+        if stopped:
+            await self.async_request_refresh()
 
     def _add_cost(self, session: ParkingSession) -> None:
         """Count an ended session's last known cost towards its month."""
@@ -140,6 +243,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         )
         self._fire_session_events(self.data, data)
         self._schedule_end_timer(data)
+        self._schedule_limit_timer(data)
         return data
 
     def _fire_session_events(self, old: ParkStartData | None, new: ParkStartData) -> None:
@@ -150,11 +254,16 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         for session_id, session in new_ids.items():
             if session_id not in old_ids:
                 source = self._pending_source.pop(session.plate, SOURCE_EXTERNAL)
+                kind = self._pending_kind.pop(session.plate, KIND_MANUAL)
+                self.session_kinds.setdefault(session_id, kind)
+                self._save_kinds()
                 self.hass.bus.async_fire(EVENT_SESSION_STARTED, self._event_data(session, source))
         for session_id, session in old_ids.items():
             if session_id not in new_ids:
                 source = self._pending_source.pop(f"stop:{session_id}", SOURCE_EXTERNAL)
                 self._add_cost(session)
+                if self.session_kinds.pop(session_id, None) is not None:
+                    self._save_kinds()
                 self.hass.bus.async_fire(EVENT_SESSION_ENDED, self._event_data(session, source))
 
     def _event_data(self, session: ParkingSession, source: str) -> dict[str, object]:
@@ -169,6 +278,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             "end": session.end.isoformat(),
             "cost": session.cost,
             "source": source,
+            "guest": self.is_guest_session(session),
         }
 
     def _schedule_end_timer(self, data: ParkStartData) -> None:
@@ -189,9 +299,10 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
 
     @callback
     def async_shutdown_timers(self) -> None:
-        if self._end_timer:
-            self._end_timer()
-            self._end_timer = None
+        for timer in (self._end_timer, self._limit_timer):
+            if timer:
+                timer()
+        self._end_timer = self._limit_timer = None
 
     def default_end(self, now: datetime | None = None) -> datetime:
         """When parking ends if nobody says: end of the day, or after a fixed duration."""
@@ -259,18 +370,25 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
 
     # -- actions ---------------------------------------------------------------
 
-    async def async_start(self, plate: str, end: datetime, permit_id: int | None = None) -> None:
-        """Start parking for a plate now, until the given end time."""
+    async def async_start(
+        self,
+        plate: str,
+        end: datetime,
+        permit_id: int | None = None,
+        *,
+        automatic: bool = False,
+    ) -> None:
+        """Start parking for a plate now, until the given end time.
+
+        Automatic starts (schedules, arrivals) get the automatic time limit,
+        everything else the manual one. A session that passes its limit is
+        stopped, and the limit_reached event fires.
+        """
         saved = self.find_plate(plate, permit_id)
         permit = self.permit_for(saved.permit_id if saved else permit_id)
         start = dt_util.utcnow()
         if end <= start + timedelta(minutes=1):
             raise HomeAssistantError("The end time must be in the future")
-        max_hours = self.config_entry.options.get(CONF_MAX_DURATION, DEFAULT_MAX_DURATION_HOURS)
-        if end - start > timedelta(hours=max_hours):
-            raise HomeAssistantError(
-                f"Parking would last longer than the maximum of {max_hours:g} hours"
-            )
         running = self.running_session(plate, permit.permit_id)
         if running and running.end >= end:
             return
@@ -279,6 +397,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             # the car would be left without parking. Plan the extra time after it.
             start = running.end
         self._pending_source[normalize_plate(plate)] = SOURCE_HOME_ASSISTANT
+        self._pending_kind[normalize_plate(plate)] = KIND_AUTOMATIC if automatic else KIND_MANUAL
         try:
             await self.client.async_start_session(permit, plate, start, end)
         except ParkStartAuthError as err:

@@ -158,6 +158,7 @@ class GuestManager:
                 plate,
                 self.coordinator.default_end(),
                 saved.permit_id if saved else None,
+                automatic=True,
             )
         except HomeAssistantError as err:
             _LOGGER.error("Could not start parking on arrival of %s: %s", plate, err)

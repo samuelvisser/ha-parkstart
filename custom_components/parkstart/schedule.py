@@ -280,7 +280,7 @@ class ScheduleManager:
             )
             return
         try:
-            await self.coordinator.async_start(plate, visit.end, permit_id)
+            await self.coordinator.async_start(plate, visit.end, permit_id, automatic=True)
         except HomeAssistantError as err:
             self._fail(visit, str(err), plate)
             return
