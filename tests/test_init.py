@@ -211,3 +211,20 @@ async def test_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> None
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert entry.options["max_automatic_hours"] == 24
+
+
+async def test_diagnostics_hide_personal_fields(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    from custom_components.parkstart.diagnostics import async_get_config_entry_diagnostics
+
+    _portal_session(portal_state, timedelta(hours=1), timedelta(hours=1))
+    await entry.runtime_data.async_refresh()
+    result = await async_get_config_entry_diagnostics(hass, entry)
+    session = result["portal_sessions"][0]
+    assert session["lp"] == "**REDACTED**"
+    assert session["lpDescription"] == "**REDACTED**"
+    assert session["isActive"] is True
+    assert result["portal_permits"][0]["permitProduct"] == "Bezoeker bewoner"
+    assert result["portal_permits"][0]["customerId"] == "**REDACTED**"
+    assert "XX000X" not in str(result)

@@ -121,6 +121,7 @@ class Permit:
     status: str
     unlimited_balance: bool
     time_balance: int | None
+    raw: dict[str, Any] = field(default_factory=dict, compare=False, repr=False)
 
     @classmethod
     def from_portal(cls, data: dict[str, Any]) -> Permit:
@@ -135,6 +136,7 @@ class Permit:
             status=data.get("status") or "",
             unlimited_balance=bool(data.get("unlimitedTimeBalance")),
             time_balance=data.get("timeBalance"),
+            raw=dict(data),
         )
 
     @property
