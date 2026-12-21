@@ -1,0 +1,127 @@
+start_parking:
+  target:
+    entity:
+      integration: parkstart
+      domain: switch
+  fields:
+    license_plate:
+      example: "XX-123-X"
+      selector:
+        text:
+    end_time:
+      selector:
+        datetime:
+    duration:
+      selector:
+        duration:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: parkstart
+    permit_id:
+      advanced: true
+      selector:
+        number:
+          min: 0
+          mode: box
+
+stop_parking:
+  target:
+    entity:
+      integration: parkstart
+      domain: switch
+  fields:
+    license_plate:
+      example: "XX-123-X"
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: parkstart
+    permit_id:
+      advanced: true
+      selector:
+        number:
+          min: 0
+          mode: box
+
+add_guest:
+  fields:
+    license_plate:
+      required: true
+      example: "XX-123-X"
+      selector:
+        text:
+    name:
+      required: true
+      example: "Cleaner"
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: parkstart
+    permit_id:
+      advanced: true
+      selector:
+        number:
+          min: 0
+          mode: box
+
+remove_guest:
+  target:
+    entity:
+      integration: parkstart
+      domain: switch
+  fields:
+    license_plate:
+      example: "XX-123-X"
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: parkstart
+    permit_id:
+      advanced: true
+      selector:
+        number:
+          min: 0
+          mode: box
+
+set_guest:
+  target:
+    entity:
+      integration: parkstart
+      domain: switch
+  fields:
+    license_plate:
+      example: "XX-123-X"
+      selector:
+        text:
+    arrival_entities:
+      selector:
+        entity:
+          multiple: true
+          domain:
+            - device_tracker
+            - person
+            - binary_sensor
+    leave_delay:
+      selector:
+        number:
+          min: 0
+          max: 1440
+          unit_of_measurement: min
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: parkstart
+    permit_id:
+      advanced: true
+      selector:
+        number:
+          min: 0
+          mode: box

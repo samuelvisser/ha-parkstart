@@ -1,3 +1,124 @@
 # ParkStart for Home Assistant
 
-Unofficial Home Assistant integration for ParkStart parking permit portals.
+Unofficial Home Assistant integration for **ParkStart**, the parking permit portal that many Dutch
+municipalities use for visitor parking (`parkstart-<municipality>.parkpermit.eu`).
+
+Never forget to register a visitor's car again: park guests from Home Assistant, Apple Home (via
+HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone arrives.
+
+> **Starting parking costs money**, just like starting it in the ParkStart app. The integration never
+> repeats a start it is unsure about, and refuses sessions longer than a maximum you set.
+
+## Features
+
+- **Your saved plates become guests.** Every licence plate saved on your permit, named after the label
+  you gave it in ParkStart, gets a switch: on while the car may park, turn it on to start parking, off
+  to stop. Expose the switches to HomeKit and park guests from the Home app or Siri.
+- **Two-way guest list.** Add or remove a guest in Home Assistant and it is added to or removed from
+  ParkStart too; add one in the app and it shows up in Home Assistant.
+- **Schedules.** Visits are events in a Home Assistant calendar. Parking starts when a visit starts and
+  ends when it ends. A cleaner every other Monday, 10:00–15:00? One recurring event.
+- **Skip one visit.** Every schedule gets a *next visit* switch. Turn it off and only that visit is
+  skipped; the rhythm stays as it is.
+- **Arrival.** Give a guest one or more arrival devices, such as their phones as your router sees
+  them. Parking starts when the first comes home and stops once all have been away for a while.
+- **ParkStart page in the sidebar** to manage guests, schedules and arrival devices.
+- **Push notifications** to the phones you pick when parking starts, ends or can't start.
+- **Sensors** for the permit balance, this month's parking cost and the number of parked cars.
+- **Triggers** for automations: *parking started*, *parking ended* and *scheduled parking could not start*.
+- Made for any municipality on ParkStart; in English and Dutch.
+
+## Installation
+
+### HACS
+
+1. In HACS, open the menu › **Custom repositories**, add this repository as an **Integration**.
+2. Install **ParkStart** and restart Home Assistant.
+3. **Settings › Devices & services › Add integration › ParkStart.**
+4. Enter your municipality (for example `Gouda`) or your portal's address, and the email address and
+   password of your ParkStart account.
+
+### Manual
+
+Copy `custom_components/parkstart` into your Home Assistant `config/custom_components` folder and
+restart Home Assistant.
+
+## Use
+
+### Guests
+
+Open **ParkStart** in the sidebar. Each guest shows its plate, car and parking status, with buttons to
+park until a time of your choice, stop, set an arrival device, or remove the guest. Add a guest with
+their plate and a name.
+
+The guest switches start parking until the end of the day by default. Change that to a fixed
+duration in the integration's options.
+
+### Schedules
+
+On the ParkStart page, create a schedule calendar (or pick existing calendars in the integration's
+options). Add a schedule with a guest, a first date, times and how often it repeats.
+
+Any event in a schedule calendar counts: its **title** is the guest's name as saved in ParkStart, or a
+licence plate. A plate in the description works too, also for cars that are not saved.
+
+If parking for a visit cannot start, you get a notification in Home Assistant and the trigger
+*scheduled parking could not start* fires, so you can send it to your phone.
+
+### Arrival
+
+Pick arrival devices for a guest on the ParkStart page: device trackers (for example their phones
+on your Wi-Fi), persons or binary sensors. Devices on your Wi-Fi right now are listed first, newest
+first, so a guest who just joined is easy to find. Parking starts when one of them changes from away
+to home, and the parking it started stops once all of them have been away for the delay you set. Parking started any
+other way is never stopped by a departure. Returning from *unavailable* (a restart) does not count as
+an arrival.
+
+Phones use a private Wi-Fi address per network. Ask your guest to keep it fixed for your network
+(iPhone: Settings › Wi-Fi › ⓘ › Private Wi-Fi Address › Fixed).
+
+### Actions
+
+| Action | What it does |
+| --- | --- |
+| `parkstart.start_parking` | Start parking for guest switches or a licence plate, until an end time or for a duration. |
+| `parkstart.stop_parking` | Stop parking. |
+| `parkstart.add_guest` | Save a plate with a name in ParkStart. |
+| `parkstart.remove_guest` | Remove a saved plate from ParkStart. |
+| `parkstart.set_guest` | Set a guest's arrival devices and leave delay. |
+
+```yaml
+action: parkstart.start_parking
+target:
+  entity_id: switch.parking_cleaner
+data:
+  duration: { hours: 3 }
+```
+
+### Events
+
+`parkstart_session_started`, `parkstart_session_ended` and `parkstart_schedule_failed`, also available
+as device triggers in the automation editor.
+
+## How it works
+
+ParkStart has no public API. The integration talks to the same endpoints the portal's own web pages
+use, so a change to the portal can break it. It logs in once and never retries a refused login,
+because the portal turns on a captcha after failed logins. If that happens, log in once on the
+portal's website and re-authenticate in Home Assistant.
+
+The portal lists only active and planned sessions, so *cost this month* counts the sessions Home
+Assistant saw; a session that starts and ends between two updates (every 5 minutes by default) is
+missed.
+
+## Development
+
+```bash
+python -m venv .venv && .venv/bin/pip install -r requirements_test.txt
+.venv/bin/pytest
+.venv/bin/ruff check . && .venv/bin/ruff format --check .
+```
+
+The tests run against a small fake portal (`tests/fake_portal.py`) and never contact a real one.
+
+This project is not affiliated with ParkStart, parkpermit.eu or any municipality.

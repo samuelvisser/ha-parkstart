@@ -1,0 +1,136 @@
+"""Tests of the portal client against the fake portal."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+import pytest
+
+from custom_components.parkstart.api import (
+    ParkStartAuthError,
+    ParkStartCaptchaError,
+    ParkStartClient,
+    ParkStartConnectionError,
+    ParkStartRequestError,
+    normalize_plate,
+)
+
+from .fake_portal import PortalState
+
+
+def test_normalize_plate() -> None:
+    assert normalize_plate("xx-000 x") == "XX000X"
+
+
+async def test_login_and_read(client: ParkStartClient, portal_state: PortalState) -> None:
+    permits = await client.async_get_permits()
+    assert [p.permit_id for p in permits] == [10001]
+    assert permits[0].title == "Bezoeker bewoner (Sector 1 (Example))"
+    plates = await client.async_get_plates(permits[0])
+    assert [(p.plate, p.name, p.plate_id) for p in plates] == [
+        ("XX000X", "Visitor A", 1),
+        ("YY111Y", "YY111Y", 2),
+    ]
+    assert plates[0].vehicle == "VOLKSWAGEN GOLF"
+    assert portal_state.logins == 1
+
+
+async def test_wrong_password_is_tried_once(
+    client: ParkStartClient, portal_state: PortalState
+) -> None:
+    client._password = "wrong"
+    with pytest.raises(ParkStartAuthError):
+        await client.async_get_permits()
+    assert portal_state.failed_logins == 1
+
+
+async def test_captcha(client: ParkStartClient, portal_state: PortalState) -> None:
+    portal_state.captcha = True
+    with pytest.raises(ParkStartCaptchaError):
+        await client.async_login()
+    assert portal_state.failed_logins == 0
+
+
+async def test_expired_session_logs_in_again_once(
+    client: ParkStartClient, portal_state: PortalState
+) -> None:
+    permit = (await client.async_get_permits())[0]
+    portal_state.expire_next = True
+    await client.async_get_plates(permit)
+    assert portal_state.logins == 2
+
+
+async def test_plate_list_fallback(client: ParkStartClient, portal_state: PortalState) -> None:
+    portal_state.has_lp_management = False
+    permit = (await client.async_get_permits())[0]
+    plates = await client.async_get_plates(permit)
+    assert [p.plate for p in plates] == ["XX000X", "YY111Y"]
+    assert plates[0].plate_id is None
+    with pytest.raises(ParkStartRequestError):
+        await client.async_remove_plate(plates[0])
+
+
+async def test_add_and_remove_plate(client: ParkStartClient, portal_state: PortalState) -> None:
+    permit = (await client.async_get_permits())[0]
+    await client.async_add_plate(permit, "zz-22-zz", "Cleaner")
+    plates = await client.async_get_plates(permit)
+    added = next(p for p in plates if p.plate == "ZZ22ZZ")
+    assert added.label == "Cleaner"
+    await client.async_remove_plate(added)
+    assert all(p["lp"] != "ZZ22ZZ" for p in portal_state.plates)
+
+
+async def test_start_payload(client: ParkStartClient, portal_state: PortalState) -> None:
+    permit = (await client.async_get_permits())[0]
+    start = datetime(2027, 1, 4, 9, 0, 42, tzinfo=UTC)
+    end = datetime(2027, 1, 4, 14, 0, tzinfo=UTC)
+    await client.async_start_session(permit, "xx-000-x", start, end)
+    body = portal_state.starts[0]
+    assert body["lp"] == "XX000X"
+    assert body["permitId"] == body["currentPermitId"] == 10001
+    assert body["timeStart"] == "2027-01-04T09:00:00.000Z"
+    assert body["timeEnd"] == "2027-01-04T14:00:00.000Z"
+    assert body["saveMode"] is True
+    assert body["startedForUser"] == 20001
+
+
+async def test_refused_start_raises(client: ParkStartClient, portal_state: PortalState) -> None:
+    portal_state.start_answer = {
+        "successful": False,
+        "notifications": [{"message": "Saldo ontoereikend"}],
+    }
+    permit = (await client.async_get_permits())[0]
+    with pytest.raises(ParkStartRequestError, match="Saldo ontoereikend"):
+        await client.async_start_session(permit, "XX000X", datetime.now(UTC), datetime.now(UTC))
+
+
+async def test_sessions_are_local_times(client: ParkStartClient, portal_state: PortalState) -> None:
+    portal_state.sessions = [
+        {
+            "id": 7,
+            "permitId": 10001,
+            "lp": "XX000X",
+            "lpDescription": "Visitor A",
+            "timeStartUtc": "2026-10-29T16:44:00",
+            "timeEndUtc": "2026-10-29T16:49:00",
+            "costMoney": 0.03,
+            "isActive": True,
+        }
+    ]
+    sessions = await client.async_get_sessions()
+    assert sessions[0].start == datetime(2026, 10, 29, 15, 44, tzinfo=UTC)
+
+
+async def test_unreachable_portal(socket_enabled: None) -> None:
+    import aiohttp
+
+    async with aiohttp.ClientSession() as session:
+        client = ParkStartClient(session, "http://127.0.0.1:9", "a", "b")
+        with pytest.raises(ParkStartConnectionError):
+            await client.async_login()
+
+
+async def test_balance(client: ParkStartClient) -> None:
+    permit = (await client.async_get_permits())[0]
+    balance = await client.async_get_balance(permit)
+    assert balance.amount == 12.5

@@ -1,0 +1,230 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Verbinden met ParkStart",
+        "description": "Log in met het account dat je gebruikt op het ParkStart-portaal van je gemeente.",
+        "data": {
+          "portal": "Gemeente of adres van het portaal",
+          "email": "E-mail",
+          "password": "Wachtwoord"
+        },
+        "data_description": {
+          "portal": "De naam van de gemeente, zoals Gouda, of het volledige adres van het portaal, zoals {example_url}."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Opnieuw inloggen bij ParkStart",
+        "description": "ParkStart accepteert het wachtwoord van {email} niet meer. Vul het huidige wachtwoord in.",
+        "data": {
+          "password": "Wachtwoord"
+        }
+      }
+    },
+    "error": {
+      "invalid_portal": "Dit is geen gemeentenaam of https-adres.",
+      "invalid_auth": "Het portaal accepteert dit e-mailadres en wachtwoord niet.",
+      "captcha": "Het portaal vraagt na mislukte inlogpogingen om een captcha. Log één keer in op de website van het portaal en probeer het daarna opnieuw.",
+      "cannot_connect": "Het portaal is niet bereikbaar. Controleer de gemeente of het adres.",
+      "no_permits": "Dit account heeft geen parkeervergunningen."
+    },
+    "abort": {
+      "already_configured": "Dit account is al ingesteld.",
+      "reauth_successful": "Opnieuw ingelogd."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "ParkStart-opties",
+        "data": {
+          "default_end": "Parkeren via een schakelaar duurt",
+          "default_duration": "Duur",
+          "max_duration": "Maximale parkeerduur",
+          "calendars": "Agenda's met schema's",
+          "lookahead_days": "Vooruitkijken in agenda's",
+          "scan_interval": "Bijwerkinterval",
+          "notify_services": "Melden aan",
+          "notify_events": "Melden bij"
+        },
+        "data_description": {
+          "default_end": "Tot het einde van de dag, of de duur hieronder.",
+          "max_duration": "Langer parkeren dan dit wordt geweigerd, zodat een tikfout niet veel kan kosten.",
+          "calendars": "Elke afspraak in deze agenda's is een bezoek: de titel is de naam van een gast zoals in ParkStart opgeslagen, of een kenteken. Parkeren start bij het begin van het bezoek en stopt aan het einde.",
+          "lookahead_days": "Hoe ver vooruit gezocht wordt naar het volgende bezoek van elk schema.",
+          "notify_services": "Stuur een melding naar deze, bijvoorbeeld je telefoons (notify.mobile_app_…).",
+          "notify_events": "Bij welke parkeergebeurtenissen een melding komt."
+        }
+      }
+    }
+  },
+  "selector": {
+    "default_end": {
+      "options": {
+        "end_of_day": "Tot het einde van de dag",
+        "duration": "Een vaste duur"
+      }
+    },
+    "notify_events": {
+      "options": {
+        "started": "Parkeren gestart",
+        "ended": "Parkeren gestopt",
+        "failed": "Gepland parkeren kon niet starten"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "active_sessions": {
+        "name": "Geparkeerde auto's"
+      },
+      "month_cost": {
+        "name": "Kosten deze maand"
+      },
+      "balance": {
+        "name": "Saldo"
+      },
+      "balance_permit": {
+        "name": "Saldo {permit}"
+      }
+    },
+    "switch": {
+      "next_visit": {
+        "name": "{name} volgend bezoek"
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "session_started": "Parkeren gestart",
+      "session_ended": "Parkeren gestopt",
+      "schedule_failed": "Gepland parkeren kon niet starten"
+    }
+  },
+  "exceptions": {
+    "entry_not_loaded": {
+      "message": "Geen geladen ParkStart-account gevonden."
+    },
+    "choose_entry": {
+      "message": "Er is meer dan één ParkStart-account; kies er één."
+    },
+    "not_a_guest": {
+      "message": "{entity_id} is geen ParkStart-gastschakelaar."
+    },
+    "invalid_plate": {
+      "message": "Dit is geen kenteken."
+    }
+  },
+  "services": {
+    "start_parking": {
+      "name": "Parkeren starten",
+      "description": "Start nu betaald parkeren voor een gast of kenteken. Dit kost geld.",
+      "fields": {
+        "license_plate": {
+          "name": "Kenteken",
+          "description": "Een kenteken, opgeslagen of niet, in plaats van een gastschakelaar."
+        },
+        "end_time": {
+          "name": "Eindtijd",
+          "description": "Wanneer parkeren stopt. Leeg laten voor de standaard van het account."
+        },
+        "duration": {
+          "name": "Duur",
+          "description": "Hoe lang er geparkeerd wordt, in plaats van een eindtijd."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Alleen nodig bij een kenteken als er meer dan één account is."
+        },
+        "permit_id": {
+          "name": "Vergunning",
+          "description": "Alleen nodig als het account meer dan één vergunning heeft."
+        }
+      }
+    },
+    "stop_parking": {
+      "name": "Parkeren stoppen",
+      "description": "Stopt de lopende parkeersessie van een gast of kenteken.",
+      "fields": {
+        "license_plate": {
+          "name": "Kenteken",
+          "description": "Een kenteken in plaats van een gastschakelaar."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Alleen nodig bij een kenteken als er meer dan één account is."
+        },
+        "permit_id": {
+          "name": "Vergunning",
+          "description": "Alleen nodig als het account meer dan één vergunning heeft."
+        }
+      }
+    },
+    "add_guest": {
+      "name": "Gast toevoegen",
+      "description": "Slaat een kenteken met naam op in ParkStart. Het krijgt dan een eigen schakelaar.",
+      "fields": {
+        "license_plate": {
+          "name": "Kenteken",
+          "description": "Het kenteken van de gast."
+        },
+        "name": {
+          "name": "Naam",
+          "description": "De naam van de gast, zoals ParkStart die toont."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Alleen nodig als er meer dan één account is."
+        },
+        "permit_id": {
+          "name": "Vergunning",
+          "description": "Alleen nodig als het account meer dan één vergunning heeft."
+        }
+      }
+    },
+    "remove_guest": {
+      "name": "Gast verwijderen",
+      "description": "Verwijdert een opgeslagen kenteken uit ParkStart.",
+      "fields": {
+        "license_plate": {
+          "name": "Kenteken",
+          "description": "Een kenteken in plaats van een gastschakelaar."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Alleen nodig bij een kenteken als er meer dan één account is."
+        },
+        "permit_id": {
+          "name": "Vergunning",
+          "description": "Alleen nodig als het account meer dan één vergunning heeft."
+        }
+      }
+    },
+    "set_guest": {
+      "name": "Aankomst van gast instellen",
+      "description": "Start parkeren voor een gast zodra een apparaat van die gast thuiskomt, zoals de telefoon op je wifi.",
+      "fields": {
+        "license_plate": {
+          "name": "Kenteken",
+          "description": "Een kenteken in plaats van een gastschakelaar."
+        },
+        "leave_delay": {
+          "name": "Stoppen na vertrek",
+          "description": "Minuten dat het apparaat weg moet zijn voordat parkeren dat bij aankomst startte stopt."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Alleen nodig bij een kenteken als er meer dan één account is."
+        },
+        "permit_id": {
+          "name": "Vergunning",
+          "description": "Alleen nodig als het account meer dan één vergunning heeft."
+        },
+        "arrival_entities": {
+          "name": "Aankomstapparaten",
+          "description": "Device trackers, personen of binaire sensoren die thuis of aan zijn zolang de gast er is, zoals hun telefoons op je wifi. De eerste die aankomt start parkeren; het stopt als ze allemaal weg zijn. Leeg zet aankomst uit."
+        }
+      }
+    }
+  }
+}

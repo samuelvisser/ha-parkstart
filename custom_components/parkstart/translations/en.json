@@ -1,0 +1,230 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to ParkStart",
+        "description": "Sign in with the account you use on your municipality's ParkStart portal.",
+        "data": {
+          "portal": "Municipality or portal address",
+          "email": "Email",
+          "password": "Password"
+        },
+        "data_description": {
+          "portal": "The municipality's name, such as Gouda, or the full address of its portal, such as {example_url}."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to ParkStart again",
+        "description": "ParkStart no longer accepts the password of {email}. Enter the current one.",
+        "data": {
+          "password": "Password"
+        }
+      }
+    },
+    "error": {
+      "invalid_portal": "This is not a municipality name or an https address.",
+      "invalid_auth": "The portal does not accept this email address and password.",
+      "captcha": "The portal asks for a captcha after failed sign-ins. Sign in once on the portal's website, then try again.",
+      "cannot_connect": "The portal could not be reached. Check the municipality or address.",
+      "no_permits": "This account has no parking permits."
+    },
+    "abort": {
+      "already_configured": "This account is already set up.",
+      "reauth_successful": "Signed in again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "ParkStart options",
+        "data": {
+          "default_end": "Parking started from a switch lasts",
+          "default_duration": "Duration",
+          "max_duration": "Maximum parking time",
+          "calendars": "Schedule calendars",
+          "lookahead_days": "Look ahead in calendars",
+          "scan_interval": "Update interval",
+          "notify_services": "Notify",
+          "notify_events": "Notify about"
+        },
+        "data_description": {
+          "default_end": "Until the end of the day, or for the duration below.",
+          "max_duration": "Starting parking for longer than this is refused, so a typo can't cost much.",
+          "calendars": "Every event in these calendars is a visit: its title is a guest's name as saved in ParkStart, or a licence plate. Parking starts when the visit starts and ends when it ends.",
+          "lookahead_days": "How far ahead to look for the next visit of each schedule.",
+          "notify_services": "Push a notification to these, for example your phones (notify.mobile_app_…).",
+          "notify_events": "Which parking events to notify about."
+        }
+      }
+    }
+  },
+  "selector": {
+    "default_end": {
+      "options": {
+        "end_of_day": "Until the end of the day",
+        "duration": "For a fixed duration"
+      }
+    },
+    "notify_events": {
+      "options": {
+        "started": "Parking started",
+        "ended": "Parking ended",
+        "failed": "Scheduled parking could not start"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "active_sessions": {
+        "name": "Parked cars"
+      },
+      "month_cost": {
+        "name": "Cost this month"
+      },
+      "balance": {
+        "name": "Balance"
+      },
+      "balance_permit": {
+        "name": "Balance {permit}"
+      }
+    },
+    "switch": {
+      "next_visit": {
+        "name": "{name} next visit"
+      }
+    }
+  },
+  "device_automation": {
+    "trigger_type": {
+      "session_started": "Parking started",
+      "session_ended": "Parking ended",
+      "schedule_failed": "Scheduled parking could not start"
+    }
+  },
+  "exceptions": {
+    "entry_not_loaded": {
+      "message": "No loaded ParkStart account matches."
+    },
+    "choose_entry": {
+      "message": "There is more than one ParkStart account; choose one."
+    },
+    "not_a_guest": {
+      "message": "{entity_id} is not a ParkStart guest switch."
+    },
+    "invalid_plate": {
+      "message": "This is not a licence plate."
+    }
+  },
+  "services": {
+    "start_parking": {
+      "name": "Start parking",
+      "description": "Starts paid parking now for a guest or licence plate. This costs money.",
+      "fields": {
+        "license_plate": {
+          "name": "Licence plate",
+          "description": "A plate to park, saved or not, instead of a guest switch."
+        },
+        "end_time": {
+          "name": "End time",
+          "description": "When parking ends. Leave empty to use the account's default."
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "How long to park, instead of an end time."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with a licence plate when there is more than one account."
+        },
+        "permit_id": {
+          "name": "Permit",
+          "description": "Only needed when the account has more than one permit."
+        }
+      }
+    },
+    "stop_parking": {
+      "name": "Stop parking",
+      "description": "Stops the running parking session of a guest or licence plate.",
+      "fields": {
+        "license_plate": {
+          "name": "Licence plate",
+          "description": "A plate instead of a guest switch."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with a licence plate when there is more than one account."
+        },
+        "permit_id": {
+          "name": "Permit",
+          "description": "Only needed when the account has more than one permit."
+        }
+      }
+    },
+    "add_guest": {
+      "name": "Add guest",
+      "description": "Saves a licence plate with a name in ParkStart. It then gets its own switch.",
+      "fields": {
+        "license_plate": {
+          "name": "Licence plate",
+          "description": "The guest's licence plate."
+        },
+        "name": {
+          "name": "Name",
+          "description": "The guest's name, as ParkStart will show it."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed when there is more than one account."
+        },
+        "permit_id": {
+          "name": "Permit",
+          "description": "Only needed when the account has more than one permit."
+        }
+      }
+    },
+    "remove_guest": {
+      "name": "Remove guest",
+      "description": "Removes a saved licence plate from ParkStart.",
+      "fields": {
+        "license_plate": {
+          "name": "Licence plate",
+          "description": "A plate instead of a guest switch."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with a licence plate when there is more than one account."
+        },
+        "permit_id": {
+          "name": "Permit",
+          "description": "Only needed when the account has more than one permit."
+        }
+      }
+    },
+    "set_guest": {
+      "name": "Set guest arrival",
+      "description": "Starts parking for a guest when a device of theirs comes home, such as their phone on your Wi-Fi.",
+      "fields": {
+        "license_plate": {
+          "name": "Licence plate",
+          "description": "A plate instead of a guest switch."
+        },
+        "leave_delay": {
+          "name": "Stop after leaving",
+          "description": "Minutes the device must be away before parking that arrival started stops."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Only needed with a licence plate when there is more than one account."
+        },
+        "permit_id": {
+          "name": "Permit",
+          "description": "Only needed when the account has more than one permit."
+        },
+        "arrival_entities": {
+          "name": "Arrival devices",
+          "description": "Device trackers, persons or binary sensors that are home or on while the guest is here, such as their phones on your Wi-Fi. The first to arrive starts parking; it stops once all have left. Empty turns arrival off."
+        }
+      }
+    }
+  }
+}
