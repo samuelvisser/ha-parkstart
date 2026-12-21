@@ -54,6 +54,7 @@ from .const import (
     CONF_SIGN_IN_PAUSE,
     CONF_START_DELAY,
     DEFAULT_DURATION_HOURS,
+    DEFAULT_NAME_TEMPLATE,
     DEFAULT_END_END_OF_DAY,
     DEFAULT_END_OPTIONS,
     DEFAULT_LOOKAHEAD_DAYS,
@@ -363,7 +364,9 @@ class ParkStartOptionsFlow(OptionsFlow):
                 ),
                 vol.Optional(
                     CONF_NAME_TEMPLATE,
-                    description={"suggested_value": options.get(CONF_NAME_TEMPLATE)},
+                    description={
+                        "suggested_value": options.get(CONF_NAME_TEMPLATE, DEFAULT_NAME_TEMPLATE)
+                    },
                 ): TemplateSelector(),
                 vol.Required(
                     CONF_SIGN_IN_PAUSE,
