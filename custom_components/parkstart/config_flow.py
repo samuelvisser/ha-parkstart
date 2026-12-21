@@ -397,7 +397,13 @@ class ParkStartOptionsFlow(OptionsFlow):
                     )
                 }
             )
-        return self.async_show_form(step_id="init", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="init",
+            data_schema=schema,
+            errors=errors,
+            # Braces in translations are placeholders, so the template example comes in here.
+            description_placeholders={"template_example": "{{ name }}"},
+        )
 
     def _template_works(self, template: str) -> bool:
         """Whether the name template makes a name for an example guest."""
