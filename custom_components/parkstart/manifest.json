@@ -7,6 +7,10 @@
     "panel_custom",
     "websocket_api"
   ],
+  "categories": [
+    "vehicles_transport",
+    "local_services"
+  ],
   "codeowners": [
     "@samuelvisser"
   ],
@@ -24,5 +28,5 @@
     "custom_components.parkstart"
   ],
   "requirements": [],
-  "version": "0.3.1"
+  "version": "0.3.2"
 }
