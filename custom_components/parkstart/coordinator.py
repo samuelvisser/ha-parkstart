@@ -249,7 +249,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         try:
             permits = await self.client.async_get_permits()
             plates = {p.permit_id: await self.client.async_get_plates(p) for p in permits}
-            sessions = await self.client.async_get_sessions()
+            sessions = await self.client.async_get_sessions({p.customer_id for p in permits})
             balances: dict[int, Balance] = {}
             for permit in permits:
                 try:

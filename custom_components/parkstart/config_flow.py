@@ -45,6 +45,7 @@ from .const import (
     CONF_PORTAL,
     CONF_PORTAL_URL,
     CONF_SCAN_INTERVAL,
+    CONF_SIGN_IN_PAUSE,
     DEFAULT_DURATION_HOURS,
     DEFAULT_END_END_OF_DAY,
     DEFAULT_END_OPTIONS,
@@ -52,6 +53,7 @@ from .const import (
     DEFAULT_MAX_AUTOMATIC_HOURS,
     DEFAULT_MAX_MANUAL_HOURS,
     DEFAULT_SCAN_INTERVAL_MINUTES,
+    DEFAULT_SIGN_IN_PAUSE_MINUTES,
     DOMAIN,
     PERMIT_TYPE_GUEST,
     PERMIT_TYPES,
@@ -145,7 +147,7 @@ class ParkStartConfigFlow(ConfigFlow, domain=DOMAIN):
             await client.async_login()
             permits = await client.async_get_permits()
             try:
-                sessions = await client.async_get_sessions()
+                sessions = await client.async_get_sessions({p.customer_id for p in permits})
             except ParkStartError:
                 sessions = []
         except ParkStartCaptchaError:
@@ -323,6 +325,18 @@ class ParkStartOptionsFlow(OptionsFlow):
                     NumberSelectorConfig(
                         min=1,
                         max=60,
+                        step=1,
+                        unit_of_measurement="min",
+                        mode=NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Required(
+                    CONF_SIGN_IN_PAUSE,
+                    default=options.get(CONF_SIGN_IN_PAUSE, DEFAULT_SIGN_IN_PAUSE_MINUTES),
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=1,
+                        max=240,
                         step=1,
                         unit_of_measurement="min",
                         mode=NumberSelectorMode.BOX,

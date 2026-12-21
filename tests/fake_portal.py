@@ -175,9 +175,25 @@ def make_app(state: PortalState) -> web.Application:
         state.plates = [p for p in state.plates if p["lpId"] != body["lpId"]]
         return web.json_response({"successful": True})
 
+    @routes.get("/Customer/SessionsOverview/Index/")
+    async def sessions_page(request: web.Request) -> web.Response:
+        if not _logged_in(request):
+            raise web.HTTPFound("/")
+        model = json.dumps({"parkingSessionsFilter": {"cstId": PERMIT["customerId"], "vstId": 0}})
+        escaped = model.replace("\\", "\\\\").replace('"', '\\"')
+        return web.Response(
+            text=f"<script>sessionsOverview.init('{escaped}');</script>",
+            content_type="text/html",
+        )
+
     @routes.post("/Customer/SessionsOverview/GetParkingSessions/")
     async def get_sessions(request: web.Request) -> web.Response:
         ajax_guard(request)
+        form = await request.post()
+        if form.get("cstId") != str(PERMIT["customerId"]):
+            # The real portal answers a request without the right customer id
+            # with a redirect, as if the session had expired.
+            raise web.HTTPFound("/")
         return web.json_response({"data": state.sessions})
 
     @routes.post("/Customer/PlanSession/GetBalanceInfo")

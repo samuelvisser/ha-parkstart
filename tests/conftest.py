@@ -11,6 +11,7 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.parkstart import api
 from custom_components.parkstart.api import ParkStartClient
 from custom_components.parkstart.const import CONF_PORTAL_URL, DOMAIN
 
@@ -20,6 +21,12 @@ from .fake_portal import EMAIL, PASSWORD, PortalState, make_app
 @pytest.fixture(autouse=True)
 def auto_enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Load the integration from custom_components in every test."""
+
+
+@pytest.fixture(autouse=True)
+def clear_sign_outs() -> None:
+    """Each test starts with no account signed out elsewhere."""
+    api._SIGNED_OUT_AT.clear()
 
 
 @pytest.fixture

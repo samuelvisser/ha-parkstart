@@ -7,8 +7,12 @@ portal's own web pages call, so it follows the portal's rules:
   client never retries a login by itself.
 * Loading the login page while logged in logs the user out, so the client never
   loads it to check whether it is logged in.
-* An expired session shows up as a redirect (or an HTML page) instead of JSON.
-  The client then logs in again once and repeats the call once.
+* An account can be logged in at one place at a time: each login signs out
+  every other browser or app. An expired session (a redirect or an HTML page
+  instead of JSON) usually means someone else logged in. Calls that change
+  something (start, stop, plates) log in again right away and repeat once.
+  Reads wait for the sign-in pause first, so that polling does not keep
+  pushing a person off the portal while they use it.
 * Starting a session costs money. It is repeated only after a redirect, which
   means the portal did not process it.
 """
@@ -18,8 +22,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from html import unescape
 from typing import Any
 from urllib.parse import urljoin
@@ -54,6 +59,9 @@ def captcha_required(page: str) -> bool:
 
 _PLAN_SESSION_RE = re.compile(r"planSession\.init\(\s*'(.*?)'\s*\)\s*;", re.DOTALL)
 _PLATE_CLEAN_RE = re.compile(r"[^A-Z0-9]")
+# The sessions page embeds its filter, with the account's customer id, in a
+# JavaScript string: sessionsOverview.init('{\"parkingSessionsFilter\":{...}}').
+_SESSIONS_FILTER_RE = re.compile(r'parkingSessionsFilter\\?"\s*:\s*(\{[^{}]*\})')
 
 AUTH_COOKIE = ".AspNet._SSPAuthCookie"
 
@@ -76,6 +84,25 @@ class ParkStartCaptchaError(ParkStartAuthError):
 
 class ParkStartRequestError(ParkStartError):
     """The portal refused a request, with its own message."""
+
+
+class ParkStartSignedOutError(ParkStartError):
+    """Someone else logged in to the account; reads wait before logging in again."""
+
+    def __init__(self, retry_at: datetime) -> None:
+        """Remember when reads may log in again."""
+        super().__init__(
+            "Signed out because the account was used elsewhere; "
+            f"logging in again after {retry_at:%H:%M} UTC"
+        )
+        self.retry_at = retry_at
+
+
+# When each account was last signed out by a login elsewhere. Kept for the whole
+# process, so that a reload or a setup retry doesn't log in again at once.
+_SIGNED_OUT_AT: dict[tuple[str, str], datetime] = {}
+
+DEFAULT_SIGN_IN_PAUSE = timedelta(minutes=15)
 
 
 def normalize_plate(plate: str) -> str:
@@ -219,9 +246,17 @@ class ParkStartClient:
         base_url: str,
         email: str,
         password: str,
+        *,
+        sign_in_pause: timedelta = DEFAULT_SIGN_IN_PAUSE,
     ) -> None:
-        """Set up the client. The aiohttp session must have its own cookie jar."""
+        """Set up the client. The aiohttp session must have its own cookie jar.
+
+        sign_in_pause: how long reads wait before logging in again after a login
+        elsewhere signed this client out.
+        """
         self._session = session
+        self.sign_in_pause = sign_in_pause
+        self._sessions_filter: dict[str, Any] | None = None
         self._base_url = base_url.rstrip("/")
         self._email = email
         self._password = password
@@ -234,6 +269,24 @@ class ParkStartClient:
 
     def _url(self, path: str) -> str:
         return urljoin(f"{self._base_url}/", path.lstrip("/"))
+
+    @property
+    def _account(self) -> tuple[str, str]:
+        return (self._base_url, self._email.casefold())
+
+    @property
+    def sign_in_allowed_at(self) -> datetime | None:
+        """When reads may log in again, or None when they may now."""
+        signed_out = _SIGNED_OUT_AT.get(self._account)
+        if signed_out is None:
+            return None
+        retry_at = signed_out + self.sign_in_pause
+        return retry_at if retry_at > datetime.now(UTC) else None
+
+    def _mark_signed_out(self) -> None:
+        if self._logged_in:
+            _SIGNED_OUT_AT[self._account] = datetime.now(UTC)
+        self._logged_in = False
 
     # -- login ---------------------------------------------------------------
 
@@ -279,6 +332,7 @@ class ParkStartClient:
                 has_cookie = AUTH_COOKIE in resp.cookies and bool(resp.cookies[AUTH_COOKIE].value)
                 if resp.status in (301, 302, 303) and (has_cookie or "/Customer" in location):
                     self._logged_in = True
+                    _SIGNED_OUT_AT.pop(self._account, None)
                     return
                 body = await resp.text()
         except (aiohttp.ClientError, TimeoutError) as err:
@@ -302,10 +356,17 @@ class ParkStartClient:
         referer: str = "/Customer/PlanSession",
         expect_json: bool = True,
         retry_unexpected_html: bool = True,
+        urgent: bool = False,
     ) -> Any:
-        """Send an authenticated request; log in again once if the session expired."""
+        """Send an authenticated request; log in again once if the session expired.
+
+        A read (urgent False) doesn't log in during the sign-in pause after a login
+        elsewhere; it raises ParkStartSignedOutError instead.
+        """
         for attempt in (1, 2):
             if not self._logged_in:
+                if not urgent and (retry_at := self.sign_in_allowed_at) is not None:
+                    raise ParkStartSignedOutError(retry_at)
                 await self.async_login()
             headers = {
                 "X-Requested-With": "XMLHttpRequest",
@@ -346,7 +407,7 @@ class ParkStartClient:
             if redirected or is_html:
                 # A redirect means the request was not processed. An HTML page with
                 # status 200 may mean it was, so only safe calls repeat after one.
-                self._logged_in = False
+                self._mark_signed_out()
                 if attempt == 1 and (redirected or retry_unexpected_html):
                     _LOGGER.debug("Session expired at %s, logging in again", path)
                     continue
@@ -372,7 +433,7 @@ class ParkStartClient:
         match = _PLAN_SESSION_RE.search(page)
         if match is None:
             # Not the planning page, probably the login page of an expired session.
-            self._logged_in = False
+            self._mark_signed_out()
             page = await self._request(
                 "GET", "/Customer/PlanSession", expect_json=False, referer="/"
             )
@@ -474,32 +535,71 @@ class ParkStartClient:
             raw=data,
         )
 
-    async def async_get_sessions(self) -> list[ParkingSession]:
-        """Return the account's active and planned sessions."""
-        result = await self._request(
-            "POST",
-            "/Customer/SessionsOverview/GetParkingSessions/",
-            form={
-                "skip": "0",
-                "take": "50",
-                "requireTotalCount": "true",
-                "cstId": "0",
-                "vstId": "0",
-                "searchString": "",
-                "startIndex": "0",
-                "pageSize": "0",
-                "sortColumn": "",
-                "sortDirection": "",
-                "totalRows": "0",
-                "pageCount": "-2147483648",
-            },
-            referer="/Customer/SessionsOverview/Index/",
-        )
-        return [
-            ParkingSession.from_portal(row)
-            for row in (result.get("data") or [])
-            if row.get("id") and row.get("timeStartUtc") and row.get("timeEndUtc")
-        ]
+    async def _sessions_page_filter(self) -> dict[str, Any]:
+        """Read the filter the sessions page embeds (customer id, visitor id)."""
+        if self._sessions_filter is None:
+            page = await self._request(
+                "GET",
+                "/Customer/SessionsOverview/Index/",
+                expect_json=False,
+                referer="/Customer/PlanSession",
+            )
+            match = _SESSIONS_FILTER_RE.search(page)
+            found: dict[str, Any] = {}
+            if match is not None:
+                try:
+                    found = json.loads(match.group(1).replace('\\"', '"'))
+                except ValueError:
+                    found = {}
+            if not found:
+                _LOGGER.debug("No session filter on the sessions page")
+            self._sessions_filter = found
+        return self._sessions_filter
+
+    async def async_get_sessions(self, customer_ids: Iterable[int] = ()) -> list[ParkingSession]:
+        """Return the account's active and planned sessions.
+
+        The portal lists sessions per customer, so the request needs the customer
+        id: the one on the sessions page, plus any given (from the permits).
+        """
+        page_filter = await self._sessions_page_filter()
+        ids = [int(page_filter["cstId"])] if page_filter.get("cstId") else []
+        ids += [i for i in customer_ids if i and i not in ids]
+        if not ids:
+            raise ParkStartConnectionError("Could not find the account's customer id")
+        visitor_id = str(page_filter.get("vstId") or 0)
+
+        sessions: dict[int, ParkingSession] = {}
+        for customer_id in ids:
+            result = await self._request(
+                "POST",
+                "/Customer/SessionsOverview/GetParkingSessions/",
+                form={
+                    "sort[0][selector]": "timeStartUtc",
+                    "sort[0][desc]": "false",
+                    "group": "",
+                    "requireTotalCount": "true",
+                    "searchOperation": "contains",
+                    "searchValue": "",
+                    "skip": "0",
+                    "take": "100",
+                    "cstId": str(customer_id),
+                    "vstId": visitor_id,
+                    "searchString": "",
+                    "startIndex": "0",
+                    "pageSize": "0",
+                    "sortColumn": "",
+                    "sortDirection": "",
+                    "totalRows": "0",
+                    "pageCount": "-2147483648",
+                },
+                referer="/Customer/SessionsOverview/Index/",
+            )
+            for row in result.get("data") or []:
+                if row.get("id") and row.get("timeStartUtc") and row.get("timeEndUtc"):
+                    session = ParkingSession.from_portal(row)
+                    sessions[session.session_id] = session
+        return list(sessions.values())
 
     # -- changing --------------------------------------------------------------
 
@@ -509,6 +609,7 @@ class ParkStartClient:
         result = await self._request(
             "POST",
             "/Customer/LicensePlate/AddNewLP",
+            urgent=True,
             json_body={
                 "id": 0,
                 "permitId": permit.permit_id,
@@ -537,6 +638,7 @@ class ParkStartClient:
         result = await self._request(
             "POST",
             "/Customer/LicensePlate/DeleteLP",
+            urgent=True,
             json_body={"lpId": plate.plate_id},
             referer="/Customer/LicensePlate",
         )
@@ -563,6 +665,7 @@ class ParkStartClient:
         result = await self._request(
             "POST",
             "/Customer/PlanSession/StartParkingSession",
+            urgent=True,
             json_body=payload,
             retry_unexpected_html=False,
         )
@@ -574,6 +677,7 @@ class ParkStartClient:
         result = await self._request(
             "POST",
             "/Customer/PlanSession/StopParkingSession",
+            urgent=True,
             json_body={"parkingSessionId": session_id},
         )
         if not result.get("successful"):
