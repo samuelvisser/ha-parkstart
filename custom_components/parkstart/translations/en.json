@@ -123,6 +123,7 @@
     "trigger_type": {
       "session_started": "Parking started",
       "session_ended": "Parking ended",
+      "start_failed": "Parking could not start",
       "schedule_failed": "Scheduled parking could not start",
       "limit_reached": "Parking stopped by its time limit"
     }

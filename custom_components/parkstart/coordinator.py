@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
@@ -48,6 +49,7 @@ from .const import (
     EVENT_LIMIT_REACHED,
     EVENT_SESSION_ENDED,
     EVENT_SESSION_STARTED,
+    EVENT_START_FAILED,
     KIND_AUTOMATIC,
     KIND_MANUAL,
     PERMIT_TYPE_GUEST,
@@ -421,24 +423,34 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                 return saved
         return self.find_plate(name) if normalize_plate(name) else None
 
-    def sessions_for(self, plate: str, permit_id: int | None = None) -> list[ParkingSession]:
-        """Sessions of a plate, soonest first."""
-        if self.data is None:
-            return []
+    def sessions_for(
+        self,
+        plate: str,
+        permit_id: int | None = None,
+        sessions: list[ParkingSession] | None = None,
+    ) -> list[ParkingSession]:
+        """Sessions of a plate, soonest first: from the given sessions, else the
+        last poll's."""
+        if sessions is None:
+            sessions = self.data.sessions if self.data else []
         wanted = normalize_plate(plate)
         return sorted(
-            (
-                s
-                for s in self.data.sessions
-                if s.plate == wanted and permit_id in (None, s.permit_id)
-            ),
+            (s for s in sessions if s.plate == wanted and permit_id in (None, s.permit_id)),
             key=lambda s: s.start,
         )
 
-    def running_session(self, plate: str, permit_id: int | None = None) -> ParkingSession | None:
+    def running_session(
+        self,
+        plate: str,
+        permit_id: int | None = None,
+        sessions: list[ParkingSession] | None = None,
+    ) -> ParkingSession | None:
         """The session the plate parks under right now, if any."""
         now = dt_util.utcnow()
-        return next((s for s in self.sessions_for(plate, permit_id) if s.is_running(now)), None)
+        return next(
+            (s for s in self.sessions_for(plate, permit_id, sessions) if s.is_running(now)),
+            None,
+        )
 
     def permit_for(self, permit_id: int | None) -> Permit:
         """The given permit, or the only one when none is given."""
@@ -468,15 +480,91 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
 
         Automatic starts (schedules, arrivals) get the automatic time limit,
         everything else the manual one. A session that passes its limit is
-        stopped, and the limit_reached event fires.
+        stopped, and the limit_reached event fires. A start that fails fires the
+        start_failed event and leaves a notification, whatever started it.
         """
+        try:
+            await self._async_start(plate, end, permit_id, automatic=automatic)
+        except HomeAssistantError as err:
+            self._start_failed(plate, end, permit_id, automatic=automatic, reason=str(err))
+            raise
+        persistent_notification.async_dismiss(self.hass, self._failure_id(plate))
+
+    def _failure_id(self, plate: str) -> str:
+        return f"{DOMAIN}_{self.config_entry.entry_id}_start_failed_{normalize_plate(plate)}"
+
+    def _start_failed(
+        self,
+        plate: str,
+        end: datetime,
+        permit_id: int | None,
+        *,
+        automatic: bool,
+        reason: str,
+    ) -> None:
+        """Tell about a start that failed: an event (for notifications and the
+        guest's activity) and a notification in Home Assistant."""
+        saved = self.find_plate(plate, permit_id)
+        name = saved.name if saved else normalize_plate(plate)
+        permit = saved.permit_id if saved else permit_id
+        _LOGGER.error("Could not start parking for %s: %s", name, reason)
+        self.hass.bus.async_fire(
+            EVENT_START_FAILED,
+            {
+                **self.guest_ids(plate, permit),
+                "config_entry_id": self.config_entry.entry_id,
+                "license_plate": normalize_plate(plate),
+                "name": name,
+                "permit_id": permit,
+                "end": end.isoformat(),
+                "started_by": KIND_AUTOMATIC if automatic else KIND_MANUAL,
+                "guest": permit is None or self.permit_type(permit) != PERMIT_TYPE_RESIDENT,
+                "reason": reason,
+            },
+        )
+        persistent_notification.async_create(
+            self.hass,
+            f"Parking for **{name}** could not be started: {reason}. "
+            "Check the ParkStart app and start it there if it isn't running.",
+            title="ParkStart: parking not started",
+            notification_id=self._failure_id(plate),
+        )
+
+    async def _async_read_sessions(self) -> list[ParkingSession]:
+        """Read the sessions afresh before paying for one, so a session started
+        elsewhere (the app, the website) is never started twice. The next poll
+        still reports it as new, with its started event."""
+        if self.data is None:
+            return []
+        customer_ids = {p.customer_id for p in self.data.permits.values()}
+        try:
+            sessions = await self.client.async_get_sessions(customer_ids, urgent=True)
+        except ParkStartAuthError as err:
+            self.config_entry.async_start_reauth(self.hass)
+            raise HomeAssistantError(f"ParkStart login failed: {err}") from err
+        except ParkStartError as err:
+            raise HomeAssistantError(f"Could not check the running sessions: {err}") from err
+        return sessions
+
+    async def _async_start(
+        self,
+        plate: str,
+        end: datetime,
+        permit_id: int | None,
+        *,
+        automatic: bool,
+    ) -> None:
         saved = self.find_plate(plate, permit_id)
         permit = self.permit_for(saved.permit_id if saved else permit_id)
         start = dt_util.utcnow()
         if end <= start + timedelta(minutes=1):
             raise HomeAssistantError("The end time must be in the future")
-        running = self.running_session(plate, permit.permit_id)
+        fresh = await self._async_read_sessions()
+        running = self.running_session(plate, permit.permit_id, fresh)
         if running and running.end >= end:
+            if self.running_session(plate, permit.permit_id) is None:
+                # Started elsewhere since the last update: show it now.
+                await self.async_refresh()
             return
         if running:
             # Never stop a running session to extend it: if the new start failed,
@@ -515,8 +603,8 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                 return
             try:
                 await self.async_start(plate, end, permit_id)
-            except HomeAssistantError as err:
-                _LOGGER.error("Could not start parking for %s: %s", key, err)
+            except HomeAssistantError:
+                pass  # async_start already told about it
             finally:
                 self.pending_starts.pop(key, None)
                 self.async_update_listeners()

@@ -11,7 +11,12 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_capture_events,
+    async_fire_time_changed,
+    async_get_persistent_notifications,
+)
 
 from custom_components.parkstart.config_flow import portal_url
 from custom_components.parkstart.const import (
@@ -444,3 +449,73 @@ async def test_resident_permit_by_name(
     assert portal_state.stops == []
     # A resident's car gets no guest switch.
     assert hass.states.get("switch.parking_xx000x") is None
+
+
+async def test_failed_start_tells(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A switch whose start fails sends start_failed and leaves a notification."""
+    events = async_capture_events(hass, "parkstart_start_failed")
+    portal_state.start_answer = {"successful": False}
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
+    )
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
+    await hass.async_block_till_done()
+    assert len(events) == 1
+    data = events[0].data
+    assert data["license_plate"] == "XX000X"
+    assert data["name"] == "Visitor A"
+    assert data["started_by"] == "manual"
+    assert data["guest"] is True
+    assert "refused" in data["reason"]
+    assert data["entity_id"] == "switch.parking_xx000x"
+    notifications = async_get_persistent_notifications(hass)
+    assert any("Visitor A" in n["message"] for n in notifications.values())
+    assert hass.states.get("switch.parking_xx000x").state == "off"
+
+    # A later start that works clears the notification.
+    portal_state.start_answer = {"successful": True}
+    await entry.runtime_data.async_start("XX000X", dt_util.utcnow() + timedelta(hours=2))
+    assert not any("Visitor A" in n["message"] for n in notifications.values())
+
+
+async def test_signed_out_start_logs_in(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """While signed out (a 403 here), entities are unavailable, so it shows that
+    parking can't be done from Home Assistant now; a start still logs in at once."""
+    portal_state.forbidden = True
+    await entry.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.parking_xx000x").state == "unavailable"
+    assert portal_state.logins == 1
+
+    await entry.runtime_data.async_start("XX000X", dt_util.utcnow() + timedelta(hours=2))
+    await hass.async_block_till_done()
+    assert portal_state.logins == 2
+    assert len(portal_state.starts) == 1
+    assert hass.states.get("switch.parking_xx000x").state == "on"
+
+
+async def test_start_checks_sessions_started_elsewhere(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A session started in the app since the last update is not paid for twice."""
+    now = dt_util.now().astimezone(dt_util.get_time_zone("Europe/Amsterdam"))
+    portal_state.sessions = [
+        {
+            "id": 43,
+            "permitId": 10001,
+            "lp": "XX000X",
+            "timeStartUtc": (now - timedelta(minutes=5)).strftime("%Y-%m-%dT%H:%M:00"),
+            "timeEndUtc": (now + timedelta(hours=6)).strftime("%Y-%m-%dT%H:%M:00"),
+            "isActive": True,
+        }
+    ]
+    started = async_capture_events(hass, "parkstart_session_started")
+    await entry.runtime_data.async_start("XX000X", dt_util.utcnow() + timedelta(hours=2))
+    await hass.async_block_till_done()
+    assert portal_state.starts == []
+    assert hass.states.get("switch.parking_xx000x").state == "on"
+    assert len(started) == 1

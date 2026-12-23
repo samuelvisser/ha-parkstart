@@ -17,12 +17,14 @@ from .const import (
     EVENT_SCHEDULE_FAILED,
     EVENT_SESSION_ENDED,
     EVENT_SESSION_STARTED,
+    EVENT_START_FAILED,
 )
 from .entity import guest_of_device
 
 TRIGGER_EVENTS = {
     "session_started": EVENT_SESSION_STARTED,
     "session_ended": EVENT_SESSION_ENDED,
+    "start_failed": EVENT_START_FAILED,
     "schedule_failed": EVENT_SCHEDULE_FAILED,
     "limit_reached": EVENT_LIMIT_REACHED,
 }

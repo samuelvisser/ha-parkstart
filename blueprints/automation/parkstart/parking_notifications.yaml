@@ -1,8 +1,8 @@
 blueprint:
   name: ParkStart - parking notifications
   description: >-
-    Push a notification when guest parking starts, ends, or a scheduled visit
-    could not start. Resident permits, such as your own car, are left out unless
+    Push a notification when guest parking starts, ends, or could not start
+    (from a switch, the page, a schedule or an arrival). Resident permits, such as your own car, are left out unless
     you include them.
   domain: automation
   source_url: https://github.com/samuelvisser/ha-parkstart/blob/main/blueprints/automation/parkstart/parking_notifications.yaml
@@ -26,7 +26,7 @@ blueprint:
               value: started
             - label: Parking ended
               value: ended
-            - label: Scheduled parking could not start
+            - label: Parking could not start
               value: failed
     started_by:
       name: Started by
@@ -67,6 +67,9 @@ triggers:
     event_type: parkstart_session_ended
     id: ended
   - trigger: event
+    event_type: parkstart_start_failed
+    id: failed
+  - trigger: event
     event_type: parkstart_schedule_failed
     id: failed
 
@@ -92,6 +95,9 @@ variables:
 conditions:
   - condition: template
     value_template: "{{ trigger.id in events }}"
+  # A scheduled visit whose start failed also sends start_failed: tell it once.
+  - condition: template
+    value_template: "{{ not data.start_failed | default(false) }}"
   - condition: template
     value_template: "{{ include_resident or data.guest is not defined or data.guest }}"
   - condition: template

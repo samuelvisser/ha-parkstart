@@ -402,15 +402,21 @@ class ParkStartClient:
             except (aiohttp.ClientError, TimeoutError) as err:
                 raise ParkStartConnectionError(f"Could not reach the portal: {err}") from err
 
-            redirected = status in (301, 302, 303, 401)
+            # A redirect or a refusal (403, which the portal also answers with to
+            # a session it no longer accepts) means the request was not processed.
+            refused = status in (301, 302, 303, 401, 403)
             is_html = "html" in content_type and expect_json
-            if redirected or is_html:
-                # A redirect means the request was not processed. An HTML page with
-                # status 200 may mean it was, so only safe calls repeat after one.
+            if refused or is_html:
+                # An HTML page with status 200 may mean the request was processed,
+                # so only safe calls repeat after one.
                 self._mark_signed_out()
-                if attempt == 1 and (redirected or retry_unexpected_html):
+                if attempt == 1 and (refused or retry_unexpected_html):
                     _LOGGER.debug("Session expired at %s, logging in again", path)
                     continue
+                if status == 403:
+                    raise ParkStartConnectionError(
+                        f"The portal refused {path} (HTTP 403), even after logging in again"
+                    )
                 raise ParkStartConnectionError(
                     f"The portal gave an unexpected answer to {path} "
                     f"(HTTP {status}, {location or content_type or 'no content type'})"
@@ -427,15 +433,20 @@ class ParkStartClient:
                 raise ParkStartConnectionError(f"{path} did not answer with JSON") from err
         raise ParkStartConnectionError(f"Could not complete {path}")  # pragma: no cover
 
-    async def _plan_session_model(self) -> dict[str, Any]:
-        """Read the data model the planning page embeds (permits, start template)."""
-        page = await self._request("GET", "/Customer/PlanSession", expect_json=False, referer="/")
+    async def _plan_session_model(self, *, urgent: bool = False) -> dict[str, Any]:
+        """Read the data model the planning page embeds (permits, start template).
+
+        urgent: read it for an action, which logs in even during the sign-in pause.
+        """
+        page = await self._request(
+            "GET", "/Customer/PlanSession", expect_json=False, referer="/", urgent=urgent
+        )
         match = _PLAN_SESSION_RE.search(page)
         if match is None:
             # Not the planning page, probably the login page of an expired session.
             self._mark_signed_out()
             page = await self._request(
-                "GET", "/Customer/PlanSession", expect_json=False, referer="/"
+                "GET", "/Customer/PlanSession", expect_json=False, referer="/", urgent=urgent
             )
             match = _PLAN_SESSION_RE.search(page)
             if match is None:
@@ -535,7 +546,7 @@ class ParkStartClient:
             raw=data,
         )
 
-    async def _sessions_page_filter(self) -> dict[str, Any]:
+    async def _sessions_page_filter(self, *, urgent: bool = False) -> dict[str, Any]:
         """Read the filter the sessions page embeds (customer id, visitor id)."""
         if self._sessions_filter is None:
             page = await self._request(
@@ -543,6 +554,7 @@ class ParkStartClient:
                 "/Customer/SessionsOverview/Index/",
                 expect_json=False,
                 referer="/Customer/PlanSession",
+                urgent=urgent,
             )
             match = _SESSIONS_FILTER_RE.search(page)
             found: dict[str, Any] = {}
@@ -556,13 +568,16 @@ class ParkStartClient:
             self._sessions_filter = found
         return self._sessions_filter
 
-    async def async_get_sessions(self, customer_ids: Iterable[int] = ()) -> list[ParkingSession]:
+    async def async_get_sessions(
+        self, customer_ids: Iterable[int] = (), *, urgent: bool = False
+    ) -> list[ParkingSession]:
         """Return the account's active and planned sessions.
 
         The portal lists sessions per customer, so the request needs the customer
         id: the one on the sessions page, plus any given (from the permits).
+        urgent: read them for an action, which logs in even during the sign-in pause.
         """
-        page_filter = await self._sessions_page_filter()
+        page_filter = await self._sessions_page_filter(urgent=urgent)
         ids = [int(page_filter["cstId"])] if page_filter.get("cstId") else []
         ids += [i for i in customer_ids if i and i not in ids]
         if not ids:
@@ -594,6 +609,7 @@ class ParkStartClient:
                     "pageCount": "-2147483648",
                 },
                 referer="/Customer/SessionsOverview/Index/",
+                urgent=urgent,
             )
             for row in result.get("data") or []:
                 if row.get("id") and row.get("timeStartUtc") and row.get("timeEndUtc"):
@@ -649,7 +665,7 @@ class ParkStartClient:
         self, permit: Permit, plate: str, start: datetime, end: datetime
     ) -> None:
         """Start (or plan, for a later start) a paid session. Costs money."""
-        model = await self._plan_session_model()
+        model = await self._plan_session_model(urgent=True)
         template = model.get("addItem")
         if not isinstance(template, dict):
             raise ParkStartConnectionError("The planning page has no session template")

@@ -123,6 +123,7 @@
     "trigger_type": {
       "session_started": "Parkeren gestart",
       "session_ended": "Parkeren gestopt",
+      "start_failed": "Parkeren kon niet starten",
       "schedule_failed": "Gepland parkeren kon niet starten",
       "limit_reached": "Parkeren gestopt door tijdslimiet"
     }
