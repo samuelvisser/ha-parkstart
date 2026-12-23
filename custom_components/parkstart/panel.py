@@ -19,7 +19,7 @@ from homeassistant.util import dt as dt_util
 from . import homekit
 from .api import Plate, normalize_plate
 from .arrival import ArrivalMode, GuestSettings, switched_off_devices
-from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN
+from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN, PERMIT_TYPE_RESIDENT
 from .coordinator import ParkStartCoordinator
 
 PANEL_URL_PATH = "parkstart"
@@ -143,6 +143,18 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
         "default_end": coordinator.default_end().isoformat(),
         "guests": guests,
         "schedules": schedules,
+        # Past guest sessions, newest first; the page shows them in pages.
+        "history": [
+            {
+                **s.to_dict(),
+                "name": (
+                    found.name if (found := coordinator.find_plate(s.plate, s.permit_id)) else ""
+                )
+                or s.name,
+            }
+            for s in coordinator.history.sessions()
+            if coordinator.permit_type(s.permit_id) != PERMIT_TYPE_RESIDENT
+        ][:HISTORY_ON_PAGE],
         "homekit_bridge": bridge.title if bridge else None,
         "last_update_success": coordinator.last_update_success,
     }
@@ -150,6 +162,8 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
 
 # The page's guest groups, in the order it lists them.
 GROUP_PARKED, GROUP_PLANNED, GROUP_OTHER = range(3)
+# How many past sessions the page gets; it shows them a page at a time.
+HISTORY_ON_PAGE = 200
 
 
 def _guest_order(coordinator: ParkStartCoordinator, plate: Plate, now: datetime) -> tuple[int, str]:

@@ -519,3 +519,55 @@ async def test_start_checks_sessions_started_elsewhere(
     assert portal_state.starts == []
     assert hass.states.get("switch.parking_xx000x").state == "on"
     assert len(started) == 1
+
+
+async def test_history_keeps_ended_sessions(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A session that ends goes into the history, which an action returns."""
+    now = dt_util.now().astimezone(dt_util.get_time_zone("Europe/Amsterdam"))
+    portal_state.sessions = [
+        {
+            "id": 42,
+            "permitId": 10001,
+            "lp": "XX000X",
+            "lpDescription": "Visitor A",
+            "timeStartUtc": (now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"),
+            "timeEndUtc": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"),
+            "costMoney": 1.25,
+            "isActive": True,
+        }
+    ]
+    await entry.runtime_data.async_refresh()
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.parking_xx000x"}, blocking=True
+    )
+    await hass.async_block_till_done()
+
+    (past,) = entry.runtime_data.history.sessions()
+    assert past.session_id == 42
+    assert past.cost == 1.25
+    assert past.end <= dt_util.utcnow()  # stopped early: it ended now, not as planned
+
+    response = await hass.services.async_call(
+        DOMAIN, "get_history", {"license_plate": "xx-000-x"}, blocking=True, return_response=True
+    )
+    assert response["count"] == 1
+    assert response["total_cost"] == 1.25
+    assert response["sessions"][0]["plate"] == "XX000X"
+    assert response["sessions"][0]["minutes"] >= 59
+    response = await hass.services.async_call(
+        DOMAIN,
+        "get_history",
+        {"since": dt_util.utcnow() + timedelta(minutes=1)},
+        blocking=True,
+        return_response=True,
+    )
+    assert response == {"sessions": [], "count": 0, "total_cost": 0.0}
+
+    # Kept across a reload.
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [s.session_id for s in entry.runtime_data.history.sessions()] == [42]

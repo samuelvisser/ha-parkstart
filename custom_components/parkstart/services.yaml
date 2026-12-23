@@ -133,3 +133,31 @@ set_guest:
         number:
           min: 0
           mode: box
+
+get_history:
+  target:
+    entity:
+      integration: parkstart
+      domain: switch
+  fields:
+    license_plate:
+      example: "XX-123-X"
+      selector:
+        text:
+    since:
+      selector:
+        datetime:
+    until:
+      selector:
+        datetime:
+    limit:
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 1000
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: parkstart

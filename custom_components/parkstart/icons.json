@@ -24,6 +24,9 @@
     }
   },
   "services": {
+    "get_history": {
+      "service": "mdi:history"
+    },
     "start_parking": {
       "service": "mdi:car-clock"
     },

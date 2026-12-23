@@ -256,6 +256,32 @@
           "description": "Device trackers, persons or binary sensors that are home or on while the guest is here, such as their phones on your Wi-Fi. The first to arrive starts parking; it stops once all have left. Empty turns arrival off."
         }
       }
+    },
+    "get_history": {
+      "name": "Get parking history",
+      "description": "Returns past parking sessions with their cost, newest first: of the chosen guests, or of every guest.",
+      "fields": {
+        "license_plate": {
+          "name": "Licence plate",
+          "description": "Only this car's sessions."
+        },
+        "since": {
+          "name": "Since",
+          "description": "Only sessions that ended after this time."
+        },
+        "until": {
+          "name": "Until",
+          "description": "Only sessions that started before this time."
+        },
+        "limit": {
+          "name": "At most",
+          "description": "How many sessions to return."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The ParkStart account, when you have more than one."
+        }
+      }
     }
   }
 }
