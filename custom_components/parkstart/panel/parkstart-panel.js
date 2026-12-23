@@ -54,6 +54,10 @@ const TEXT = {
       "for someone who doesn't always come by car. Arriving starts nothing, but if it leaves while the car is parked, the parking stops once all of the guest's devices have been away for the delay below, however it was started.",
     none: "None",
     onWifi: "On your Wi-Fi now (newest first)",
+    onNetwork: "On your network now (newest first)",
+    newDevices: "New on your network, switched off (picking one switches it on)",
+    added: "added {time}",
+    refreshList: "Refresh list",
     allDevices: "Everything else",
     selected: "Picked",
     search: "Search devices",
@@ -134,6 +138,10 @@ const TEXT = {
       "voor iemand die niet altijd met de auto komt. Aankomst start niets, maar vertrekt het terwijl de auto geparkeerd staat, dan stopt het parkeren als alle apparaten van de gast de vertraging hieronder weg zijn, hoe het ook gestart is.",
     none: "Geen",
     onWifi: "Nu op je wifi (nieuwste eerst)",
+    onNetwork: "Nu op je netwerk (nieuwste eerst)",
+    newDevices: "Nieuw op je netwerk, uitgeschakeld (aanvinken schakelt het in)",
+    added: "toegevoegd {time}",
+    refreshList: "Lijst vernieuwen",
     allDevices: "Overige",
     selected: "Gekozen",
     search: "Zoek apparaten",
@@ -317,7 +325,10 @@ class ParkStartPanel extends HTMLElement {
   // ("0 items" behind a wheel) and as wide as its longest device name.
   _arrivalOptions(selected = [], modes = {}) {
     const states = this._hass?.states || {};
-    const name = (id) => states[id]?.attributes.friendly_name || id;
+    // Devices their integration added switched off (a router's new client):
+    // picking one switches it on.
+    const added = Object.fromEntries((this._overview?.new_devices || []).map((d) => [d.entity_id, d]));
+    const name = (id) => states[id]?.attributes.friendly_name || added[id]?.name || id;
     // Each picked device says what it does; the choice shows once it is picked.
     const mode = (id) =>
       `<select class="pick-mode" data-mode="${esc(id)}" aria-label="${esc(this._t.arrivalMode)}">
@@ -340,31 +351,61 @@ class ParkStartPanel extends HTMLElement {
         ${mode(id)}
       </div>`;
     const ids = Object.keys(states).filter((id) => /^(device_tracker|person|binary_sensor)\./.test(id));
-    // Devices on the home network now, newest first: a guest who just joined
-    // the Wi-Fi is at the top. Devices already picked come first of all.
+    // The Wi-Fi network a router says a device is on. Wired devices and the
+    // network's own equipment have none.
+    const network = (id) => states[id]?.attributes.essid || states[id]?.attributes.ssid || "";
+    const knowsWifi = ids.some((id) => network(id));
+    // Devices on the Wi-Fi now, newest first: a guest who just joined is at the
+    // top. Without a router that tells Wi-Fi from wired, every device it sees
+    // at home counts. Devices already picked come first of all.
     const online = ids
       .filter(
         (id) =>
           !selected.includes(id) &&
           id.startsWith("device_tracker.") &&
           states[id].state === "home" &&
-          states[id].attributes.source_type === "router",
+          states[id].attributes.source_type === "router" &&
+          (!knowsWifi || network(id)),
       )
       .sort((a, b) => (states[b].last_changed || "").localeCompare(states[a].last_changed || ""));
+    const fresh = Object.keys(added).filter((id) => !states[id] && !selected.includes(id));
     const others = ids
       .filter((id) => !online.includes(id) && !selected.includes(id))
       .sort((a, b) => name(a).localeCompare(name(b)));
     const since = (id) => {
       const changed = states[id].last_changed;
-      return changed ? ` · ${this._fmt("joined", { time: this._time(changed) })}` : "";
+      return [network(id), changed ? this._fmt("joined", { time: this._time(changed) }) : ""]
+        .filter(Boolean)
+        .map((part) => ` · ${part}`)
+        .join("");
     };
+    const addedAt = (id) => ` · ${this._fmt("added", { time: this._time(added[id].created_at) })}`;
     const group = (title, items) =>
       items.length ? `<div class="pick-group"><div class="pick-title">${esc(title)}</div>${items.join("")}</div>` : "";
     return [
       group(this._t.selected, selected.map((id) => option(id))),
-      group(this._t.onWifi, online.map((id) => option(id, since(id)))),
+      group(knowsWifi ? this._t.onWifi : this._t.onNetwork, online.map((id) => option(id, since(id)))),
+      group(this._t.newDevices, fresh.map((id) => option(id, addedAt(id)))),
       group(this._t.allDevices, others.map((id) => option(id))),
     ].join("");
+  }
+
+  // Build the device list again (new devices may have joined), keeping what is
+  // picked, each device's choice and the search.
+  async _refreshDevices(form) {
+    try {
+      const devices = await this._hass.callWS({ type: "parkstart/devices/new" });
+      if (this._overview) this._overview.new_devices = devices;
+    } catch (err) {
+      // The list is still rebuilt from what Home Assistant shows now.
+    }
+    const picks = form.querySelector(".picks");
+    const selected = [...form.querySelectorAll('input[name="arrival_entities"]:checked')].map((box) => box.value);
+    const modes = Object.fromEntries(
+      [...form.querySelectorAll("select[data-mode]")].map((select) => [select.dataset.mode, select.value]),
+    );
+    picks.innerHTML = this._arrivalOptions(selected, modes);
+    form.querySelector("input[data-filter]")?.dispatchEvent(new Event("input"));
   }
 
   // -- rendering -------------------------------------------------------------
@@ -487,7 +528,10 @@ class ParkStartPanel extends HTMLElement {
           </ul>
           <div class="field">
             <span>${esc(t.arrivalDevice)}</span>
-            <input type="search" data-filter placeholder="${esc(t.search)}">
+            <div class="row device-search">
+              <input type="search" data-filter placeholder="${esc(t.search)}">
+              <button type="button" class="flat" data-action="refresh-devices">↻ ${esc(t.refreshList)}</button>
+            </div>
             <div class="picks">${this._arrivalOptions(guest.arrival_entities, guest.arrival_modes || {})}</div>
             <span class="muted">${esc(t.multipleHelp)}</span>
           </div>
@@ -667,10 +711,10 @@ class ParkStartPanel extends HTMLElement {
     root.querySelectorAll("input[data-filter]").forEach((input) =>
       input.addEventListener("input", () => {
         const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
-        input.parentElement.querySelectorAll(".pick").forEach((pick) => {
+        input.closest(".field").querySelectorAll(".pick").forEach((pick) => {
           pick.hidden = !words.every((word) => pick.dataset.search.includes(word));
         });
-        input.parentElement.querySelectorAll(".pick-group").forEach((group) => {
+        input.closest(".field").querySelectorAll(".pick-group").forEach((group) => {
           group.hidden = !group.querySelector(".pick:not([hidden])");
         });
       }),
@@ -695,7 +739,9 @@ class ParkStartPanel extends HTMLElement {
 
   async _click(button) {
     const action = button.dataset.action;
-    if (action === "toggle-settings") {
+    if (action === "refresh-devices") {
+      await this._refreshDevices(button.closest("form"));
+    } else if (action === "toggle-settings") {
       this._open[button.dataset.key] = !this._open[button.dataset.key];
       this._render();
     } else if (action === "start") {
@@ -822,6 +868,8 @@ const STYLE = `
   .sub.warn { color: var(--warning-color, #c77700); }
   .on { color: var(--success-color, #2e7d32); font-weight: 500; }
   .muted { color: var(--secondary-text-color); }
+  .device-search { flex-wrap: nowrap; }
+  .device-search input { flex: 1; min-width: 0; }
   .mode-help { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
   .plate { background: #f6c700; color: #111; font-weight: 700; letter-spacing: 1px; padding: 4px 10px;
     border-radius: 4px; border: 2px solid #111; font-family: monospace; font-size: 15px; min-width: 76px;

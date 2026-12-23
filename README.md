@@ -108,7 +108,10 @@ If parking for a visit cannot start, you get a notification in Home Assistant an
 
 Pick arrival devices for a guest on the ParkStart page: device trackers (for example their phones
 on your Wi-Fi), persons or binary sensors. Devices on your Wi-Fi right now are listed first, newest
-first, so a guest who just joined is easy to find. Parking starts when one of them changes from away
+first, with the network they're on, so a guest who just joined is easy to find; wired devices and
+your network's own equipment are under *Everything else* (when the router tells Wi-Fi from wired,
+as UniFi does). Some routers add a new client switched off: such devices are listed as new, and
+picking one switches it on. *Refresh list* picks up devices that joined while the page was open. Parking starts when one of them changes from away
 to home, and the parking it started stops once all of them have been away for the delay you set. Parking started any
 other way is never stopped by a departure. Returning from *unavailable* (a restart) does not count as
 an arrival.
