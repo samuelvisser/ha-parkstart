@@ -44,21 +44,23 @@ DEFAULT_LEAVE_DELAY_MINUTES = 30
 
 # Domains whose entities can tell that someone is home.
 ARRIVAL_DOMAINS = ("device_tracker", "person", "binary_sensor")
-# How far back a device switched off by its integration still counts as new.
+# A device switched off by its integration counts as new this long after it
+# was first seen; older ones are still listed, apart.
 NEW_DEVICE_AGE = timedelta(days=30)
 
 
-def new_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
-    """Device trackers their integration added switched off, newest first: some
-    routers add every new client like that, such as a guest's phone that just
-    joined the Wi-Fi. Picking one as an arrival device switches it on."""
+def switched_off_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Device trackers their integration switched off, newest first: some routers
+    add every new client like that, such as a guest's phone that just joined the
+    Wi-Fi. Home Assistant can't tell whether they are online (they have no
+    state), so each says only whether it is new. Picking one as an arrival device
+    switches it on. Trackers switched off by hand are left out."""
     since = dt_util.utcnow() - NEW_DEVICE_AGE
     found = [
         entry
         for entry in er.async_get(hass).entities.values()
         if entry.domain == "device_tracker"
         and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-        and entry.created_at >= since
     ]
     found.sort(key=lambda entry: entry.created_at, reverse=True)
     return [
@@ -66,6 +68,7 @@ def new_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
             "entity_id": entry.entity_id,
             "name": entry.name or entry.original_name or "",
             "created_at": entry.created_at.isoformat(),
+            "new": entry.created_at >= since,
         }
         for entry in found
     ]

@@ -264,14 +264,27 @@ async def test_undo_pending_start(
     assert not msg["success"]
 
 
-async def test_new_devices_switched_on_when_picked(
-    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry
+async def test_switched_off_devices_switched_on_when_picked(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry, freezer
 ) -> None:
-    """A device tracker its integration added switched off (a router's new client)
-    is offered on the page and switched on when picked as an arrival device."""
+    """Device trackers their integration switched off (a router's clients) are
+    offered on the page, new ones marked, and switched on when picked."""
+    from datetime import timedelta
+
     from homeassistant.helpers import entity_registry as er
+    from homeassistant.util import dt as dt_util
 
     registry = er.async_get(hass)
+    now = dt_util.utcnow()
+    freezer.move_to(now - timedelta(days=40))
+    old = registry.async_get_or_create(
+        "device_tracker",
+        "router_example",
+        "aa:bb:cc:00:00:03",
+        original_name="Phone seen long ago",
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
+    freezer.move_to(now)
     new = registry.async_get_or_create(
         "device_tracker",
         "router_example",
@@ -290,19 +303,20 @@ async def test_new_devices_switched_on_when_picked(
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     client = await hass_ws_client(hass)
-    await client.send_json_auto_id({"type": "parkstart/devices/new"})
+    await client.send_json_auto_id({"type": "parkstart/devices/switched_off"})
     devices = (await client.receive_json())["result"]
-    assert [d["entity_id"] for d in devices] == [new.entity_id]
+    assert [d["entity_id"] for d in devices] == [new.entity_id, old.entity_id]
     assert devices[0]["name"] == "New phone"
+    assert [d["new"] for d in devices] == [True, False]
 
     await client.send_json_auto_id(
         {
             "type": "parkstart/guest/settings",
             "entry_id": entry.entry_id,
             "plate": "XX000X",
-            "arrival_entities": [new.entity_id],
+            "arrival_entities": [old.entity_id],
         }
     )
     assert (await client.receive_json())["success"]
-    assert registry.async_get(new.entity_id).disabled_by is None
-    assert entry.runtime_data.guests.get("XX000X").arrival_entities == (new.entity_id,)
+    assert registry.async_get(old.entity_id).disabled_by is None
+    assert entry.runtime_data.guests.get("XX000X").arrival_entities == (old.entity_id,)
