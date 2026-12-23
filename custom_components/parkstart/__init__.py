@@ -61,6 +61,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
     coordinator.schedule = schedule
     entry.async_on_unload(schedule.async_unload)
     entry.async_on_unload(coordinator.async_shutdown_timers)
+    coordinator.schedule_history_read()
 
     guests = GuestManager(hass, coordinator)
     await guests.async_setup()

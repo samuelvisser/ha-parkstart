@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from aiohttp import web
@@ -53,6 +54,9 @@ class PortalState:
         ]
     )
     sessions: list[dict[str, Any]] = field(default_factory=list)
+    # Rows of the history page (sessions and top-ups), newest first.
+    history: list[dict[str, Any]] = field(default_factory=list)
+    history_reads: list[dict[str, str]] = field(default_factory=list)
     captcha: bool = False
     logins: int = 0
     failed_logins: int = 0
@@ -206,6 +210,24 @@ def make_app(state: PortalState) -> web.Application:
             raise web.HTTPFound("/")
         return web.json_response({"data": state.sessions})
 
+    @routes.post("/Customer/History/GetHistoryData/")
+    async def get_history(request: web.Request) -> web.Response:
+        ajax_guard(request)
+        form = await request.post()
+        if form.get("cstId") != str(PERMIT["customerId"]):
+            raise web.HTTPFound("/")
+        state.history_reads.append({k: str(v) for k, v in form.items()})
+        since = datetime.fromisoformat(str(form["startDate"]))
+        rows = [r for r in state.history if datetime.fromisoformat(r["endDate"]) > since]
+        skip, take = int(form["skip"]), int(form["take"])
+        return web.json_response(
+            {
+                "data": rows[skip : skip + take],
+                "recordsTotal": len(rows),
+                "recordsFiltered": len(rows),
+            }
+        )
+
     @routes.post("/Customer/PlanSession/GetBalanceInfo")
     async def balance(request: web.Request) -> web.Response:
         ajax_guard(request)
@@ -231,3 +253,35 @@ def make_app(state: PortalState) -> web.Application:
     app = web.Application()
     app.add_routes(routes)
     return app
+
+
+def history_row(
+    session_id: int, plate: str, start: str, end: str, cost: float | None, permit_id: int = 10001
+) -> dict[str, Any]:
+    """A session row of the history page; times in UTC as the portal gives them."""
+    return {
+        "typeOfData": "session",
+        "storeKey": f"s{session_id}",
+        "status": "successPs",
+        "licensePlate": plate,
+        "lpComment": "",
+        "permitId": permit_id,
+        "startDate": start,
+        "endDate": end,
+        "actualCost": cost,
+        "parkingZone": "Zone 1",
+    }
+
+
+def top_up_row(when: str) -> dict[str, Any]:
+    """A balance top-up on the history page: not a parking session."""
+    return {
+        "typeOfData": "transaction",
+        "storeKey": "t5000001",
+        "status": "success",
+        "addedFunds": 10,
+        "permitId": None,
+        "startDate": when,
+        "endDate": when,
+        "actualCost": None,
+    }

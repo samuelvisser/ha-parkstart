@@ -245,7 +245,12 @@ def async_setup_services(hass: HomeAssistant) -> None:
         sessions = sessions[: call.data["limit"]]
         return {
             "sessions": [
-                {**s.to_dict(), ATTR_CONFIG_ENTRY_ID: c.config_entry.entry_id} for c, s in sessions
+                {
+                    **s.to_dict(),
+                    "permit_type": c.permit_type(s.permit_id),
+                    ATTR_CONFIG_ENTRY_ID: c.config_entry.entry_id,
+                }
+                for c, s in sessions
             ],
             "count": len(sessions),
             "total_cost": round(sum(s.cost or 0.0 for _c, s in sessions), 2),

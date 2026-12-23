@@ -163,8 +163,10 @@ Nederlands) for its messages.
 ### History
 
 The bottom of the page lists past guest parking, newest first, with what each session cost and
-a total per month. Home Assistant keeps a session once it has seen it end (for a year), so the
-history starts when you install the integration.
+a total per month. It comes from the portal's own history (the last year at first, then every few
+hours and shortly after a session ends, for its final cost), read like any other update: never
+during the sign-in pause. Sessions Home Assistant saw end show up at once, and are replaced by the
+portal's version when it arrives.
 
 ### Actions
 
@@ -190,7 +192,7 @@ action: parkstart.get_history
 data:
   since: "2026-01-01 00:00:00"
 response_variable: history
-# history.sessions: plate, name, start, end, minutes, cost, started_by, ...
+# history.sessions: plate, name, start, end, minutes, cost, permit_type, started_by, ...
 # history.total_cost: what they cost together
 ```
 
