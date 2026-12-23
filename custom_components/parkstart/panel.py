@@ -59,6 +59,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
         pending = coordinator.pending_start(plate.plate)
         group, _ = _guest_order(coordinator, plate, now)
         settings = coordinator.guests.get(plate.plate) if coordinator.guests else GuestSettings()
+        leave_at = coordinator.guests.leave_stop_at(plate.plate) if coordinator.guests else None
         guests.append(
             {
                 "plate": plate.plate,
@@ -83,6 +84,8 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                 else None,
                 # A start that waits out the undo time: the page counts down to it.
                 "start_pending_until": pending.due.isoformat() if pending else None,
+                # The guest left: when that stops the parking, for a countdown.
+                "leave_stop_at": leave_at.isoformat() if leave_at else None,
                 "planned": [
                     {"start": s.start.isoformat(), "end": s.end.isoformat()}
                     for s in coordinator.sessions_for(plate.plate, plate.permit_id)

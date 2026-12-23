@@ -123,6 +123,9 @@ device starts nothing when it arrives, but when it leaves while the car is parke
 once all of the guest's devices have been away for the delay, however it was started: leaving while
 parked means leaving by car.
 
+On the page, each guest lists their devices, with 📶 on those that are home now. Once a departure is
+going to stop the parking, the devices count down to the stop.
+
 Phones use a private Wi-Fi address per network. Ask your guest to keep it fixed for your network
 (iPhone: Settings › Wi-Fi › ⓘ › Private Wi-Fi Address › Fixed).
 

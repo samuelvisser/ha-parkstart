@@ -29,6 +29,7 @@ const TEXT = {
     parkedUntil: "Parked until {time}",
     notParked: "Not parked",
     startsIn: "Parking starts in {seconds} s",
+    stopsIn: "away · parking stops in {time}",
     undo: "Undo",
     planned: "Planned {time}",
     park: "Park",
@@ -114,6 +115,7 @@ const TEXT = {
     parkedUntil: "Geparkeerd tot {time}",
     notParked: "Niet geparkeerd",
     startsIn: "Parkeren start over {seconds} s",
+    stopsIn: "weg · parkeren stopt over {time}",
     undo: "Ongedaan maken",
     planned: "Gepland {time}",
     park: "Parkeren",
@@ -192,6 +194,9 @@ const REPEATS = {
   every4: "FREQ=WEEKLY;INTERVAL=4",
   monthly: "FREQ=MONTHLY",
 };
+// States in which an arrival device counts as home (as in arrival.py).
+const ARRIVED_STATES = new Set(["home", "on"]);
+
 const RRULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 const esc = (value) =>
@@ -240,7 +245,7 @@ class ParkStartPanel extends HTMLElement {
   // change, so forms and fields keep what is typed in them.
   _tick() {
     const counters = this.shadowRoot?.querySelectorAll("[data-countdown]") || [];
-    for (const el of counters) el.textContent = this._countdown(el.dataset.countdown);
+    for (const el of counters) el.textContent = this._countdown(el.dataset.countdown, el.dataset.text);
     if (counters.length && !this._ticker) this._ticker = setInterval(() => this._tick(), 1000);
     else if (!counters.length && this._ticker) {
       clearInterval(this._ticker);
@@ -248,9 +253,12 @@ class ParkStartPanel extends HTMLElement {
     }
   }
 
-  _countdown(due) {
+  // text: a TEXT key with {seconds} (whole seconds) and/or {time} (h:mm:ss).
+  _countdown(due, text = "startsIn") {
     const seconds = Math.max(0, Math.ceil((new Date(due) - Date.now()) / 1000));
-    return this._fmt("startsIn", { seconds });
+    const [h, m, s] = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60];
+    const time = h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    return this._fmt(text, { seconds, time });
   }
 
   get _t() {
@@ -521,12 +529,23 @@ class ParkStartPanel extends HTMLElement {
     const planned = guest.planned
       .map((p) => `<span class="muted">${esc(this._fmt("planned", { time: this._time(p.start) }))}</span>`)
       .join(" ");
+    // The guest's devices, each on a line of its own; only those home right
+    // now carry the connected icon. Once they left and that will stop the
+    // parking, the others count down to the stop.
+    const leaving = guest.leave_stop_at;
     const arrival = guest.arrival_entities
-      .map(
-        (id) =>
-          `<span class="chip">📶 ${esc(this._hass.states[id]?.attributes.friendly_name || id)}</span>`,
-      )
-      .join(" ");
+      .map((id) => {
+        const home = ARRIVED_STATES.has(this._hass.states[id]?.state);
+        const name = esc(this._hass.states[id]?.attributes.friendly_name || id);
+        const countdown =
+          !home && leaving
+            ? ` <span class="leaving" data-countdown="${esc(leaving)}" data-text="stopsIn">${esc(
+                this._countdown(leaving, "stopsIn"),
+              )}</span>`
+            : "";
+        return `<div class="device"><span class="chip${home ? "" : " away"}">${home ? "📶 " : ""}${name}</span>${countdown}</div>`;
+      })
+      .join("");
     const data = `data-entry="${esc(account.entry_id)}" data-plate="${esc(guest.plate)}" data-permit="${esc(
       guest.permit_id,
     )}"`;
@@ -564,7 +583,8 @@ class ParkStartPanel extends HTMLElement {
           <div class="guest-text">
             <strong>${esc(guest.name)}</strong>
             <div class="sub">${[guest.vehicle, guest.color].filter(Boolean).map(esc).join(" · ")}</div>
-            <div class="sub">${status} ${planned} ${arrival}</div>
+            <div class="sub">${status} ${planned}</div>
+            ${arrival}
           </div>
           <div class="actions">
             ${
@@ -882,6 +902,7 @@ const STYLE = `
   .sub { font-size: 13px; color: var(--secondary-text-color); margin-top: 2px; }
   .sub.warn { color: var(--warning-color, #c77700); }
   .on { color: var(--success-color, #2e7d32); font-weight: 500; }
+  .leaving { color: var(--warning-color, #c77700); font-weight: 500; }
   .muted { color: var(--secondary-text-color); }
   .device-search { flex-wrap: nowrap; }
   .device-search input { flex: 1; min-width: 0; }
@@ -889,7 +910,9 @@ const STYLE = `
   .plate { background: #f6c700; color: #111; font-weight: 700; letter-spacing: 1px; padding: 4px 10px;
     border-radius: 4px; border: 2px solid #111; font-family: monospace; font-size: 15px; min-width: 76px;
     text-align: center; }
-  .chip { background: var(--secondary-background-color); border-radius: 10px; padding: 1px 8px; }
+  .chip { background: var(--secondary-background-color); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+  .device { margin-top: 4px; }
+  .chip.away { color: var(--secondary-text-color); }
   .actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .park-until { font-size: 13px; color: var(--secondary-text-color); }
   button { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, white); border: none;
