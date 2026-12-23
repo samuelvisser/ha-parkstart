@@ -301,6 +301,9 @@ async def ws_remove_guest(
         vol.Required("type"): "parkstart/guest/settings",
         vol.Required("entry_id"): str,
         vol.Required("plate"): str,
+        # Sent by the page for a car that is parked or planned; arrival
+        # settings belong to the plate, whatever permit it parks on.
+        vol.Optional("permit_id"): vol.Any(None, int),
         vol.Optional("arrival_entities"): vol.Any(None, cv.entity_ids),
         vol.Optional("leave_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
         vol.Optional("arrival_modes"): {cv.entity_id: vol.Coerce(ArrivalMode)},

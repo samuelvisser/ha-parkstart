@@ -46,6 +46,8 @@ async def test_overview_and_actions(
             "type": "parkstart/guest/settings",
             "entry_id": entry.entry_id,
             "plate": "AB123C",
+            # The page sends the permit of a parked or planned car too.
+            "permit_id": 1,
             "arrival_entities": ["device_tracker.cleaner_phone"],
             "leave_delay": 15,
         }
