@@ -29,7 +29,7 @@ const TEXT = {
     parkedUntil: "Parked until {time}",
     notParked: "Not parked",
     startsIn: "Parking starts in {seconds} s",
-    stopsIn: "away · parking stops in {time}",
+    stopsIn: "Left · parking stops in {time}",
     undo: "Undo",
     planned: "Planned {time}",
     park: "Park",
@@ -115,7 +115,7 @@ const TEXT = {
     parkedUntil: "Geparkeerd tot {time}",
     notParked: "Niet geparkeerd",
     startsIn: "Parkeren start over {seconds} s",
-    stopsIn: "weg · parkeren stopt over {time}",
+    stopsIn: "Vertrokken · parkeren stopt over {time}",
     undo: "Ongedaan maken",
     planned: "Gepland {time}",
     park: "Parkeren",
@@ -531,21 +531,21 @@ class ParkStartPanel extends HTMLElement {
       .join(" ");
     // The guest's devices, each on a line of its own; only those home right
     // now carry the connected icon. Once they left and that will stop the
-    // parking, the others count down to the stop.
+    // parking, a line below them counts down to the stop.
     const leaving = guest.leave_stop_at;
-    const arrival = guest.arrival_entities
-      .map((id) => {
-        const home = ARRIVED_STATES.has(this._hass.states[id]?.state);
-        const name = esc(this._hass.states[id]?.attributes.friendly_name || id);
-        const countdown =
-          !home && leaving
-            ? ` <span class="leaving" data-countdown="${esc(leaving)}" data-text="stopsIn">${esc(
-                this._countdown(leaving, "stopsIn"),
-              )}</span>`
-            : "";
-        return `<div class="device"><span class="chip${home ? "" : " away"}">${home ? "📶 " : ""}${name}</span>${countdown}</div>`;
-      })
-      .join("");
+    const arrival =
+      guest.arrival_entities
+        .map((id) => {
+          const home = ARRIVED_STATES.has(this._hass.states[id]?.state);
+          const name = esc(this._hass.states[id]?.attributes.friendly_name || id);
+          return `<div class="device"><span class="chip${home ? "" : " away"}">${home ? "📶 " : ""}${name}</span></div>`;
+        })
+        .join("") +
+      (leaving
+        ? `<div class="device leaving" data-countdown="${esc(leaving)}" data-text="stopsIn">${esc(
+            this._countdown(leaving, "stopsIn"),
+          )}</div>`
+        : "");
     const data = `data-entry="${esc(account.entry_id)}" data-plate="${esc(guest.plate)}" data-permit="${esc(
       guest.permit_id,
     )}"`;
