@@ -282,13 +282,24 @@ class ScheduleManager:
         try:
             await self.coordinator.async_start(plate, visit.end, permit_id, automatic=True)
         except HomeAssistantError as err:
-            self._fail(visit, str(err), plate)
+            # The coordinator already told about the failed start (start_failed).
+            self._fail(visit, str(err), plate, start_failed=True)
             return
         if self.coordinator.running_session(plate, permit_id) is None:
             self._fail(visit, "The portal does not show the session", plate)
 
-    def _fail(self, visit: Visit, reason: str, plate: str | None = None) -> None:
-        _LOGGER.error("Parking for %s failed: %s", visit.summary, reason)
+    def _fail(
+        self,
+        visit: Visit,
+        reason: str,
+        plate: str | None = None,
+        *,
+        start_failed: bool = False,
+    ) -> None:
+        """Tell about a visit that could not start. start_failed: the start itself
+        failed, which the start_failed event and its notification already tell."""
+        if not start_failed:
+            _LOGGER.error("Parking for %s failed: %s", visit.summary, reason)
         self.hass.bus.async_fire(
             EVENT_SCHEDULE_FAILED,
             {
@@ -300,8 +311,11 @@ class ScheduleManager:
                 "start": visit.start.isoformat(),
                 "end": visit.end.isoformat(),
                 "reason": reason,
+                "start_failed": start_failed,
             },
         )
+        if start_failed:
+            return
         local_end = dt_util.as_local(visit.end).strftime("%H:%M")
         persistent_notification.async_create(
             self.hass,

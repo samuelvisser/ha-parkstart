@@ -72,6 +72,7 @@ EVENT_SESSION_STARTED: Final = f"{DOMAIN}_session_started"
 EVENT_SESSION_ENDED: Final = f"{DOMAIN}_session_ended"
 EVENT_SCHEDULE_FAILED: Final = f"{DOMAIN}_schedule_failed"
 EVENT_LIMIT_REACHED: Final = f"{DOMAIN}_limit_reached"
+EVENT_START_FAILED: Final = f"{DOMAIN}_start_failed"
 
 # How a session was started, for its time limit.
 KIND_MANUAL: Final = "manual"

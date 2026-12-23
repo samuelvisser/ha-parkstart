@@ -19,6 +19,7 @@ from .const import (
     EVENT_SCHEDULE_FAILED,
     EVENT_SESSION_ENDED,
     EVENT_SESSION_STARTED,
+    EVENT_START_FAILED,
     KIND_AUTOMATIC,
 )
 
@@ -60,12 +61,20 @@ def _schedule_failed(data: dict[str, Any]) -> str:
     return f"scheduled parking could not start: {data.get('reason', 'unknown reason')}"
 
 
+def _start_failed(data: dict[str, Any]) -> str:
+    message = "parking could not start"
+    if data.get("started_by") == KIND_AUTOMATIC:
+        message += " (automatic)"
+    return f"{message}: {data.get('reason', 'unknown reason')}"
+
+
 # Each event type with how its message reads. A new event only needs an entry here.
 MESSAGES: dict[str, Callable[[dict[str, Any]], str]] = {
     EVENT_SESSION_STARTED: _started,
     EVENT_SESSION_ENDED: _ended,
     EVENT_LIMIT_REACHED: _limit_reached,
     EVENT_SCHEDULE_FAILED: _schedule_failed,
+    EVENT_START_FAILED: _start_failed,
 }
 
 

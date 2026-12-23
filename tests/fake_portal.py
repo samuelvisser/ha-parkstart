@@ -59,6 +59,9 @@ class PortalState:
     starts: list[dict[str, Any]] = field(default_factory=list)
     stops: list[int] = field(default_factory=list)
     expire_next: bool = False
+    # Answer 403 to the current login, as the real portal sometimes does to a
+    # session it signed out, until the next login.
+    forbidden: bool = False
     has_lp_management: bool = True
     start_answer: dict[str, Any] = field(default_factory=lambda: {"successful": True})
     next_session_id: int = 3000001
@@ -94,7 +97,15 @@ def _logged_in(request: web.Request) -> bool:
 def make_app(state: PortalState) -> web.Application:
     routes = web.RouteTableDef()
 
+    def page_guard(request: web.Request) -> None:
+        if not _logged_in(request):
+            raise web.HTTPFound("/")
+        if state.forbidden:
+            raise web.HTTPForbidden()
+
     def ajax_guard(request: web.Request) -> web.StreamResponse | None:
+        if state.forbidden and _logged_in(request):
+            raise web.HTTPForbidden()
         if state.expire_next:
             state.expire_next = False
             raise web.HTTPFound("/")
@@ -122,6 +133,7 @@ def make_app(state: PortalState) -> web.Application:
             return web.Response(status=400)
         if form.get("Email") == EMAIL and form.get("Password") == PASSWORD and not state.captcha:
             state.logins += 1
+            state.forbidden = False
             resp = web.HTTPFound("/Customer/PlanSession")
             resp.set_cookie(AUTH_COOKIE, "ok")
             raise resp
@@ -130,8 +142,7 @@ def make_app(state: PortalState) -> web.Application:
 
     @routes.get("/Customer/PlanSession")
     async def plan_session(request: web.Request) -> web.Response:
-        if not _logged_in(request):
-            raise web.HTTPFound("/")
+        page_guard(request)
         model = json.dumps(
             {"permitList": [{**PERMIT, "permitProduct": state.permit_product}], "addItem": ADD_ITEM}
         )
@@ -177,8 +188,7 @@ def make_app(state: PortalState) -> web.Application:
 
     @routes.get("/Customer/SessionsOverview/Index/")
     async def sessions_page(request: web.Request) -> web.Response:
-        if not _logged_in(request):
-            raise web.HTTPFound("/")
+        page_guard(request)
         model = json.dumps({"parkingSessionsFilter": {"cstId": PERMIT["customerId"], "vstId": 0}})
         escaped = model.replace("\\", "\\\\").replace('"', '\\"')
         return web.Response(

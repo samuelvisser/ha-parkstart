@@ -185,3 +185,39 @@ def test_captcha_required() -> None:
     assert captcha_required(widget + '<input name="ShowCaptcha" type="hidden" value="True">')
     assert captcha_required("<input type='hidden' value='True' name='ShowCaptcha' />")
     assert not captcha_required('<input name="Other" value="True">')
+
+
+async def test_forbidden_counts_as_signed_out(
+    client: ParkStartClient, portal_state: PortalState
+) -> None:
+    """The portal may answer 403 to a session it signed out: reads wait, and an
+    action logs in again and goes through."""
+    permit = (await client.async_get_permits())[0]
+    portal_state.forbidden = True
+    with pytest.raises(ParkStartSignedOutError):
+        await client.async_get_permits()
+    assert portal_state.logins == 1
+
+    now = datetime.now(UTC)
+    await client.async_start_session(permit, "XX000X", now, now + timedelta(hours=2))
+    assert portal_state.logins == 2
+    assert len(portal_state.starts) == 1
+
+
+async def test_forbidden_after_login_raises(
+    client: ParkStartClient, portal_state: PortalState
+) -> None:
+    """A 403 that stays after logging in again is an error, not a loop of logins."""
+    await client.async_get_permits()
+    client.sign_in_pause = timedelta(0)
+    portal_state.forbidden = True
+    real_login = client.async_login
+
+    async def login_still_forbidden() -> None:
+        await real_login()
+        portal_state.forbidden = True
+
+    client.async_login = login_still_forbidden  # type: ignore[method-assign]
+    with pytest.raises(ParkStartConnectionError, match="403"):
+        await client.async_get_permits()
+    assert portal_state.logins == 2
