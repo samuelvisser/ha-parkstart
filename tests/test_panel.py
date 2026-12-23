@@ -218,3 +218,47 @@ async def test_parked_guests_first(
     assert account["guests"][0]["session"] is not None
     # The page shows parked guests in a section of their own.
     assert [g["parked"] for g in account["guests"]] == [True, False]
+
+
+async def test_undo_pending_start(
+    hass: HomeAssistant, hass_ws_client, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A switch start that waits out the undo time shows on the page with its due
+    time, and the page can call it off."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+    from pytest_homeassistant_custom_component.common import async_fire_time_changed
+
+    assert await async_setup_component(hass, "websocket_api", {})
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
+    )
+    client = await hass_ws_client(hass)
+    await client.send_json_auto_id({"type": "parkstart/subscribe"})
+    assert (await client.receive_json())["success"]
+    account = (await client.receive_json())["event"]["accounts"][0]
+    guest = next(g for g in account["guests"] if g["plate"] == "XX000X")
+    assert guest["start_pending_until"] is not None
+    assert guest["parked"] is True
+
+    await client.send_json_auto_id(
+        {"type": "parkstart/parking/undo", "entry_id": entry.entry_id, "plate": "XX000X"}
+    )
+    while (msg := await client.receive_json())["type"] == "event":
+        pass
+    assert msg["success"]
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=60))
+    await hass.async_block_till_done()
+    assert portal_state.starts == []
+    assert hass.states.get("switch.parking_xx000x").state == "off"
+
+    # Nothing left to undo: an error, not a silent no-op.
+    await client.send_json_auto_id(
+        {"type": "parkstart/parking/undo", "entry_id": entry.entry_id, "plate": "XX000X"}
+    )
+    while (msg := await client.receive_json())["type"] == "event":
+        pass
+    assert not msg["success"]

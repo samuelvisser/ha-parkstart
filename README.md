@@ -54,7 +54,8 @@ restart Home Assistant.
 ### Guests
 
 Open **ParkStart** in the sidebar. Guests who are parked (or about to be) are listed in a *Parked now*
-section of their own, above the others. Each guest shows its plate, car and parking status, with buttons to
+section of their own, above the others. A guest whose switch was just turned on counts down the undo time, with an
+*Undo* button that calls the start off. Each guest shows its plate, car and parking status, with buttons to
 park until a time of your choice, stop, set an arrival device, or remove the guest. Add a guest with
 their plate and a name.
 

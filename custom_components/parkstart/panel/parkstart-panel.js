@@ -28,6 +28,8 @@ const TEXT = {
     noGuests: "No guests yet. Add one below; it is saved in ParkStart too.",
     parkedUntil: "Parked until {time}",
     notParked: "Not parked",
+    startsIn: "Parking starts in {seconds} s",
+    undo: "Undo",
     planned: "Planned {time}",
     park: "Park",
     parkUntil: "until",
@@ -99,6 +101,8 @@ const TEXT = {
     noGuests: "Nog geen gasten. Voeg er hieronder een toe; die wordt ook in ParkStart opgeslagen.",
     parkedUntil: "Geparkeerd tot {time}",
     notParked: "Niet geparkeerd",
+    startsIn: "Parkeren start over {seconds} s",
+    undo: "Ongedaan maken",
     planned: "Gepland {time}",
     park: "Parkeren",
     parkUntil: "tot",
@@ -195,6 +199,8 @@ class ParkStartPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    clearInterval(this._ticker);
+    this._ticker = null;
     if (this._unsub) {
       this._unsub.then((unsub) => unsub()).catch(() => {});
       this._unsub = null;
@@ -204,6 +210,23 @@ class ParkStartPanel extends HTMLElement {
   connectedCallback() {
     if (this._hass && !this._unsub) this._subscribe();
     this._render();
+  }
+
+  // Count down every start that waits out the undo time. Only the countdown texts
+  // change, so forms and fields keep what is typed in them.
+  _tick() {
+    const counters = this.shadowRoot?.querySelectorAll("[data-countdown]") || [];
+    for (const el of counters) el.textContent = this._countdown(el.dataset.countdown);
+    if (counters.length && !this._ticker) this._ticker = setInterval(() => this._tick(), 1000);
+    else if (!counters.length && this._ticker) {
+      clearInterval(this._ticker);
+      this._ticker = null;
+    }
+  }
+
+  _countdown(due) {
+    const seconds = Math.max(0, Math.ceil((new Date(due) - Date.now()) / 1000));
+    return this._fmt("startsIn", { seconds });
   }
 
   get _t() {
@@ -340,6 +363,7 @@ class ParkStartPanel extends HTMLElement {
       menu.narrow = this._narrow;
     }
     this._bind();
+    this._tick();
   }
 
   _renderAccount(account) {
@@ -348,7 +372,7 @@ class ParkStartPanel extends HTMLElement {
     const guests = account.guests;
     // Parked guests (or about to be) get a section of their own, above the rest.
     // (A server older than the page sends no "parked": fall back on the session.)
-    const isParked = (g) => g.parked ?? Boolean(g.session);
+    const isParked = (g) => g.parked ?? Boolean(g.session || g.start_pending_until);
     const parked = guests.filter(isParked);
     const others = guests.filter((g) => !isParked(g));
     const balances = account.permits
@@ -407,9 +431,12 @@ class ParkStartPanel extends HTMLElement {
   _renderGuest(account, guest) {
     const t = this._t;
     const key = `${account.entry_id}|${guest.plate}`;
+    const pending = !guest.session && guest.start_pending_until;
     const status = guest.session
       ? `<span class="on">${esc(this._fmt("parkedUntil", { time: this._time(guest.session.end) }))}</span>`
-      : `<span class="muted">${esc(t.notParked)}</span>`;
+      : pending
+        ? `<span class="on" data-countdown="${esc(pending)}">${esc(this._countdown(pending))}</span>`
+        : `<span class="muted">${esc(t.notParked)}</span>`;
     const planned = guest.planned
       .map((p) => `<span class="muted">${esc(this._fmt("planned", { time: this._time(p.start) }))}</span>`)
       .join(" ");
@@ -457,7 +484,11 @@ class ParkStartPanel extends HTMLElement {
                 ? `<button class="stop" data-action="stop" ${data} ${this._busy ? "disabled" : ""}>${esc(
                     t.stop,
                   )}</button>`
-                : `<span class="park-until">${esc(t.parkUntil)}
+                : pending
+                  ? `<button class="stop" data-action="undo" ${data} ${this._busy ? "disabled" : ""}>${esc(
+                      t.undo,
+                    )}</button>`
+                  : `<span class="park-until">${esc(t.parkUntil)}
                     <input type="time" data-until="${esc(key)}" value="${this._defaultUntil(account)}">
                   </span>
                   <button data-action="start" data-key="${esc(key)}" ${data} ${
@@ -649,6 +680,9 @@ class ParkStartPanel extends HTMLElement {
       await this._call(message);
     } else if (action === "stop") {
       await this._call(this._guestMessage(button, "parkstart/parking/stop"));
+    } else if (action === "undo") {
+      const { permit_id, ...message } = this._guestMessage(button, "parkstart/parking/undo");
+      await this._call(message);
     } else if (action === "remove") {
       if (!confirm(this._fmt("removeConfirm", { name: button.dataset.name, plate: button.dataset.plate })))
         return;
