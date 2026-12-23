@@ -56,6 +56,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
         coordinator.guest_plates(), key=lambda p: _guest_order(coordinator, p, now)
     ):
         running = coordinator.running_session(plate.plate, plate.permit_id)
+        pending = coordinator.pending_start(plate.plate)
         group, _ = _guest_order(coordinator, plate, now)
         settings = coordinator.guests.get(plate.plate) if coordinator.guests else GuestSettings()
         guests.append(
@@ -80,6 +81,8 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                 }
                 if running
                 else None,
+                # A start that waits out the undo time: the page counts down to it.
+                "start_pending_until": pending.due.isoformat() if pending else None,
                 "planned": [
                     {"start": s.start.isoformat(), "end": s.end.isoformat()}
                     for s in coordinator.sessions_for(plate.plate, plate.permit_id)
@@ -324,6 +327,21 @@ async def ws_start(
 
 @_command(
     {
+        vol.Required("type"): "parkstart/parking/undo",
+        vol.Required("entry_id"): str,
+        vol.Required("plate"): str,
+    }
+)
+async def ws_undo(
+    hass: HomeAssistant, coordinator: ParkStartCoordinator, msg: dict[str, Any]
+) -> None:
+    """Call off a start that still waits out the undo time."""
+    if not coordinator.async_cancel_pending_start(msg["plate"]):
+        raise HomeAssistantError("Parking has already started; stop it instead")
+
+
+@_command(
+    {
         vol.Required("type"): "parkstart/parking/stop",
         vol.Required("entry_id"): str,
         vol.Required("plate"): str,
@@ -432,6 +450,7 @@ COMMANDS = (
     ws_guest_settings,
     ws_start,
     ws_stop,
+    ws_undo,
     ws_guest_homekit,
     ws_schedule_next,
     ws_schedule_refresh,
