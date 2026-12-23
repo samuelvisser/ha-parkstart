@@ -56,6 +56,7 @@ const TEXT = {
     onWifi: "On your Wi-Fi now (newest first)",
     onNetwork: "On your network now (newest first)",
     newDevices: "New on your network, switched off (picking one switches it on)",
+    switchedOff: "Switched off in Home Assistant, may be offline (picking one switches it on)",
     added: "added {time}",
     refreshList: "Refresh list",
     allDevices: "Everything else",
@@ -140,6 +141,7 @@ const TEXT = {
     onWifi: "Nu op je wifi (nieuwste eerst)",
     onNetwork: "Nu op je netwerk (nieuwste eerst)",
     newDevices: "Nieuw op je netwerk, uitgeschakeld (aanvinken schakelt het in)",
+    switchedOff: "Uitgeschakeld in Home Assistant, mogelijk offline (aanvinken schakelt het in)",
     added: "toegevoegd {time}",
     refreshList: "Lijst vernieuwen",
     allDevices: "Overige",
@@ -325,9 +327,9 @@ class ParkStartPanel extends HTMLElement {
   // ("0 items" behind a wheel) and as wide as its longest device name.
   _arrivalOptions(selected = [], modes = {}) {
     const states = this._hass?.states || {};
-    // Devices their integration added switched off (a router's new client):
-    // picking one switches it on.
-    const added = Object.fromEntries((this._overview?.new_devices || []).map((d) => [d.entity_id, d]));
+    // Devices their integration switched off (a router's clients): Home Assistant
+    // can't tell whether they are online. Picking one switches it on.
+    const added = Object.fromEntries((this._overview?.switched_off_devices || []).map((d) => [d.entity_id, d]));
     const name = (id) => states[id]?.attributes.friendly_name || added[id]?.name || id;
     // Each picked device says what it does; the choice shows once it is picked.
     const mode = (id) =>
@@ -368,7 +370,9 @@ class ParkStartPanel extends HTMLElement {
           (!knowsWifi || network(id)),
       )
       .sort((a, b) => (states[b].last_changed || "").localeCompare(states[a].last_changed || ""));
-    const fresh = Object.keys(added).filter((id) => !states[id] && !selected.includes(id));
+    const off = Object.keys(added).filter((id) => !states[id] && !selected.includes(id));
+    const fresh = off.filter((id) => added[id].new);
+    const older = off.filter((id) => !added[id].new);
     const others = ids
       .filter((id) => !online.includes(id) && !selected.includes(id))
       .sort((a, b) => name(a).localeCompare(name(b)));
@@ -384,8 +388,9 @@ class ParkStartPanel extends HTMLElement {
       items.length ? `<div class="pick-group"><div class="pick-title">${esc(title)}</div>${items.join("")}</div>` : "";
     return [
       group(this._t.selected, selected.map((id) => option(id))),
-      group(knowsWifi ? this._t.onWifi : this._t.onNetwork, online.map((id) => option(id, since(id)))),
       group(this._t.newDevices, fresh.map((id) => option(id, addedAt(id)))),
+      group(knowsWifi ? this._t.onWifi : this._t.onNetwork, online.map((id) => option(id, since(id)))),
+      group(this._t.switchedOff, older.map((id) => option(id, addedAt(id)))),
       group(this._t.allDevices, others.map((id) => option(id))),
     ].join("");
   }
@@ -394,8 +399,8 @@ class ParkStartPanel extends HTMLElement {
   // picked, each device's choice and the search.
   async _refreshDevices(form) {
     try {
-      const devices = await this._hass.callWS({ type: "parkstart/devices/new" });
-      if (this._overview) this._overview.new_devices = devices;
+      const devices = await this._hass.callWS({ type: "parkstart/devices/switched_off" });
+      if (this._overview) this._overview.switched_off_devices = devices;
     } catch (err) {
       // The list is still rebuilt from what Home Assistant shows now.
     }

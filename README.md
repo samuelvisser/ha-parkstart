@@ -110,8 +110,9 @@ Pick arrival devices for a guest on the ParkStart page: device trackers (for exa
 on your Wi-Fi), persons or binary sensors. Devices on your Wi-Fi right now are listed first, newest
 first, with the network they're on, so a guest who just joined is easy to find; wired devices and
 your network's own equipment are under *Everything else* (when the router tells Wi-Fi from wired,
-as UniFi does). Some routers add a new client switched off: such devices are listed as new, and
-picking one switches it on. *Refresh list* picks up devices that joined while the page was open. Parking starts when one of them changes from away
+as UniFi does). Some routers add their clients switched off in Home Assistant, which then can't tell
+whether they are online: those from the last 30 days are listed on top as new, older ones in a group
+of their own below the Wi-Fi devices. Picking one switches it on. *Refresh list* picks up devices that joined while the page was open. Parking starts when one of them changes from away
 to home, and the parking it started stops once all of them have been away for the delay you set. Parking started any
 other way is never stopped by a departure. Returning from *unavailable* (a restart) does not count as
 an arrival.

@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from . import homekit
 from .api import Plate, normalize_plate
-from .arrival import ArrivalMode, GuestSettings, new_devices
+from .arrival import ArrivalMode, GuestSettings, switched_off_devices
 from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN
 from .coordinator import ParkStartCoordinator
 
@@ -187,7 +187,7 @@ def _guest_entities(
 def _overview(hass: HomeAssistant) -> dict[str, Any]:
     return {
         "accounts": [_account(hass, c) for c in _coordinators(hass)],
-        "new_devices": new_devices(hass),
+        "switched_off_devices": switched_off_devices(hass),
     }
 
 
@@ -230,14 +230,14 @@ async def ws_subscribe(
     send()
 
 
-@websocket_api.websocket_command({vol.Required("type"): "parkstart/devices/new"})
+@websocket_api.websocket_command({vol.Required("type"): "parkstart/devices/switched_off"})
 @websocket_api.require_admin
 @callback
-def ws_new_devices(
+def ws_switched_off_devices(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """The devices their integration added switched off, for the page's refresh."""
-    connection.send_result(msg["id"], new_devices(hass))
+    """The devices their integration switched off, for the page's refresh."""
+    connection.send_result(msg["id"], switched_off_devices(hass))
 
 
 def _command(schema: dict[Any, Any]):
@@ -467,7 +467,7 @@ COMMANDS = (
     ws_start,
     ws_stop,
     ws_undo,
-    ws_new_devices,
+    ws_switched_off_devices,
     ws_guest_homekit,
     ws_schedule_next,
     ws_schedule_refresh,
