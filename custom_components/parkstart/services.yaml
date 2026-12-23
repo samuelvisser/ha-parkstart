@@ -115,6 +115,13 @@ set_guest:
           max: 1440
           unit_of_measurement: min
           mode: box
+    arrival_mode:
+      selector:
+        select:
+          translation_key: arrival_mode
+          options:
+            - start_and_stop
+            - stop_only
     config_entry_id:
       selector:
         config_entry:

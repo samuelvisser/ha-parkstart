@@ -87,6 +87,12 @@
         "guest": "Guest permit",
         "resident": "Resident permit"
       }
+    },
+    "arrival_mode": {
+      "options": {
+        "start_and_stop": "Start when they arrive, stop when they leave",
+        "stop_only": "Only stop parking when they leave"
+      }
     }
   },
   "entity": {
@@ -237,7 +243,11 @@
         },
         "leave_delay": {
           "name": "Stop after leaving",
-          "description": "Minutes the device must be away before parking that arrival started stops."
+          "description": "Minutes all devices must be away before parking stops (see the arrival mode for which parking)."
+        },
+        "arrival_mode": {
+          "name": "Arrival mode",
+          "description": "Start and stop: arriving starts parking and leaving stops it. Stop only: arriving starts nothing, but leaving stops any parking the guest has running, for a guest who doesn't always come by car."
         },
         "config_entry_id": {
           "name": "Account",

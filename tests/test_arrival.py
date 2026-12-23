@@ -107,3 +107,56 @@ async def test_restart_does_not_start_parking(
     hass.states.async_set(PHONE, "home")
     await hass.async_block_till_done()
     assert portal_state.starts == []
+
+
+async def test_stop_only(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """Stop only: arriving starts nothing, but leaving stops parking however it
+    was started (a guest who doesn't always come by car)."""
+    await _set_arrival(hass)
+    await hass.services.async_call(
+        DOMAIN,
+        "set_guest",
+        {"entity_id": "switch.parking_xx000x", "arrival_mode": "stop_only"},
+        blocking=True,
+    )
+    guests = entry.runtime_data.guests
+    assert guests.get("XX000X").arrival_mode == "stop_only"
+    assert guests.get("XX000X").arrival_entities == (PHONE, PHONE_2)
+
+    hass.states.async_set(PHONE, "home")
+    await hass.async_block_till_done()
+    assert portal_state.starts == []
+
+    # Leaving while not parked does nothing.
+    hass.states.async_set(PHONE, "not_home")
+    await hass.async_block_till_done()
+    assert guests._leave_timers == {}
+
+    # Parked by hand, then the phone comes and goes: parking stops after the delay.
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
+    )
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
+    await hass.async_block_till_done()
+    assert len(portal_state.starts) == 1
+    hass.states.async_set(PHONE, "home")
+    await hass.async_block_till_done()
+    assert len(portal_state.starts) == 1
+
+    timers: list[tuple[timedelta, object]] = []
+
+    def fake_call_later(_hass, delay, action):
+        timers.append((delay, action))
+        return lambda: timers.remove((delay, action))
+
+    with patch("custom_components.parkstart.arrival.async_call_later", fake_call_later):
+        hass.states.async_set(PHONE, "not_home")
+        await hass.async_block_till_done()
+        assert [delay for delay, _ in timers] == [timedelta(minutes=10)]
+        _, stop = timers[0]
+        await stop(None)
+        await hass.async_block_till_done()
+    assert len(portal_state.stops) == 1
+    assert hass.states.get("switch.parking_xx000x").state == "off"

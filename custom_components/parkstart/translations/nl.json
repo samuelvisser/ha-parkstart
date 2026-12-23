@@ -87,6 +87,12 @@
         "guest": "Bezoekersvergunning",
         "resident": "Bewonersvergunning"
       }
+    },
+    "arrival_mode": {
+      "options": {
+        "start_and_stop": "Starten bij aankomst, stoppen bij vertrek",
+        "stop_only": "Alleen stoppen bij vertrek"
+      }
     }
   },
   "entity": {
@@ -237,7 +243,11 @@
         },
         "leave_delay": {
           "name": "Stoppen na vertrek",
-          "description": "Minuten dat het apparaat weg moet zijn voordat parkeren dat bij aankomst startte stopt."
+          "description": "Minuten dat alle apparaten weg moeten zijn voordat het parkeren stopt (welk parkeren: zie het aankomstgedrag)."
+        },
+        "arrival_mode": {
+          "name": "Aankomstgedrag",
+          "description": "Starten en stoppen: bij aankomst start het parkeren en bij vertrek stopt het. Alleen stoppen: aankomst start niets, maar bij vertrek stopt het parkeren van de gast, voor een gast die niet altijd met de auto komt."
         },
         "config_entry_id": {
           "name": "Account",

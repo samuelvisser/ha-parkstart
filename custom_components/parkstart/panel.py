@@ -18,7 +18,7 @@ from homeassistant.util import dt as dt_util
 
 from . import homekit
 from .api import Plate, normalize_plate
-from .arrival import GuestSettings
+from .arrival import ArrivalMode, GuestSettings
 from .const import CONF_CALENDARS, CONF_HOMEKIT_BRIDGE, DOMAIN
 from .coordinator import ParkStartCoordinator
 
@@ -90,6 +90,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                 ],
                 "arrival_entities": list(settings.arrival_entities),
                 "leave_delay": settings.leave_delay,
+                "arrival_mode": str(settings.arrival_mode),
                 "permit_type": coordinator.permit_type(plate.permit_id),
                 "in_homekit": homekit.shows_all(bridge, _guest_entities(hass, coordinator, plate))
                 if bridge
@@ -289,6 +290,7 @@ async def ws_remove_guest(
         vol.Required("plate"): str,
         vol.Optional("arrival_entities"): vol.Any(None, cv.entity_ids),
         vol.Optional("leave_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
+        vol.Optional("arrival_mode"): vol.Coerce(ArrivalMode),
     }
 )
 async def ws_guest_settings(
@@ -301,6 +303,7 @@ async def ws_guest_settings(
         GuestSettings(
             arrival_entities=tuple(msg.get("arrival_entities", current.arrival_entities) or ()),
             leave_delay=msg.get("leave_delay", current.leave_delay),
+            arrival_mode=msg.get("arrival_mode", current.arrival_mode),
         ),
     )
     coordinator.async_update_listeners()

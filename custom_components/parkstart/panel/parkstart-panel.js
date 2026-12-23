@@ -44,7 +44,14 @@ const TEXT = {
     arrivalDevice: "Arrival devices",
     multipleHelp: "Pick one or more, for example the phones of everyone who comes in this car. Pick none to turn arrival off.",
     arrivalHelp:
-      "Parking starts when one of these devices comes home, such as the guest's phone on your Wi-Fi, and stops once all of them have been away for the delay below. Parking started any other way is never stopped by it.",
+      "Pick devices that are home when the guest is, such as the guest's phone on your Wi-Fi, and what they do.",
+    arrivalMode: "What the devices do",
+    modeStartAndStop: "Start parking when they arrive, stop it when they leave",
+    modeStopOnly: "Only stop parking when they leave",
+    modeStartAndStopHelp:
+      "Parking starts when one of them comes home and stops once all of them have been away for the delay below. Parking started any other way is never stopped by it.",
+    modeStopOnlyHelp:
+      "For a guest who doesn't always come by car: arriving starts nothing, but once all of them have been away for the delay below, any parking for this car stops, however it was started.",
     none: "None",
     onWifi: "On your Wi-Fi now (newest first)",
     allDevices: "Everything else",
@@ -117,7 +124,14 @@ const TEXT = {
     arrivalDevice: "Aankomstapparaten",
     multipleHelp: "Kies er één of meer, bijvoorbeeld de telefoons van iedereen die met deze auto komt. Kies er geen om aankomst uit te zetten.",
     arrivalHelp:
-      "Parkeren start zodra een van deze apparaten thuiskomt, zoals de telefoon van de gast op je wifi, en stopt als ze allemaal de vertraging hieronder weg zijn. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
+      "Kies apparaten die thuis zijn als de gast er is, zoals de telefoon van de gast op je wifi, en wat ze doen.",
+    arrivalMode: "Wat de apparaten doen",
+    modeStartAndStop: "Parkeren starten bij aankomst, stoppen bij vertrek",
+    modeStopOnly: "Parkeren alleen stoppen bij vertrek",
+    modeStartAndStopHelp:
+      "Parkeren start zodra een van deze apparaten thuiskomt en stopt als ze allemaal de vertraging hieronder weg zijn. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
+    modeStopOnlyHelp:
+      "Voor een gast die niet altijd met de auto komt: aankomst start niets, maar als alle apparaten de vertraging hieronder weg zijn, stopt het parkeren voor deze auto, hoe het ook gestart is.",
     none: "Geen",
     onWifi: "Nu op je wifi (nieuwste eerst)",
     allDevices: "Overige",
@@ -458,6 +472,21 @@ class ParkStartPanel extends HTMLElement {
             <div class="picks">${this._arrivalOptions(guest.arrival_entities)}</div>
             <span class="muted">${esc(t.multipleHelp)}</span>
           </div>
+          <label>${esc(t.arrivalMode)}
+            <select name="arrival_mode">
+              ${["start_and_stop", "stop_only"]
+                .map(
+                  (mode) =>
+                    `<option value="${mode}" ${guest.arrival_mode === mode ? "selected" : ""}>${esc(
+                      mode === "stop_only" ? t.modeStopOnly : t.modeStartAndStop,
+                    )}</option>`,
+                )
+                .join("")}
+            </select>
+            <span class="muted" data-mode-help>${esc(
+              guest.arrival_mode === "stop_only" ? t.modeStopOnlyHelp : t.modeStartAndStopHelp,
+            )}</span>
+          </label>
           <label>${esc(t.leaveDelay)}
             <input name="leave_delay" type="number" min="0" max="1440" value="${esc(guest.leave_delay)}">
           </label>
@@ -642,6 +671,13 @@ class ParkStartPanel extends HTMLElement {
         });
       }),
     );
+    root.querySelectorAll('select[name="arrival_mode"]').forEach((select) =>
+      select.addEventListener("change", () => {
+        const help = select.parentElement.querySelector("[data-mode-help]");
+        if (help)
+          help.textContent = select.value === "stop_only" ? this._t.modeStopOnlyHelp : this._t.modeStartAndStopHelp;
+      }),
+    );
     root.querySelectorAll('input[data-action="next"]').forEach((input) =>
       input.addEventListener("change", () =>
         this._call({
@@ -727,6 +763,7 @@ class ParkStartPanel extends HTMLElement {
           (box) => box.value,
         ),
         leave_delay: Number(values.leave_delay || 0),
+        arrival_mode: values.arrival_mode,
       });
       if (!this._error) {
         this._open[`${form.dataset.entry}|${form.dataset.plate}`] = false;
