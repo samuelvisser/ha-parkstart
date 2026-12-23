@@ -61,6 +61,9 @@ _PLAN_SESSION_RE = re.compile(r"planSession\.init\(\s*'(.*?)'\s*\)\s*;", re.DOTA
 _PLATE_CLEAN_RE = re.compile(r"[^A-Z0-9]")
 # The sessions page embeds its filter, with the account's customer id, in a
 # JavaScript string: sessionsOverview.init('{\"parkingSessionsFilter\":{...}}').
+# The history is read a page at a time.
+HISTORY_PAGE_SIZE = 100
+HISTORY_MAX_PAGES = 20
 _SESSIONS_FILTER_RE = re.compile(r'parkingSessionsFilter\\?"\s*:\s*(\{[^{}]*\})')
 
 AUTH_COOKIE = ".AspNet._SSPAuthCookie"
@@ -225,6 +228,40 @@ class ParkingSession:
     def is_running(self, now: datetime) -> bool:
         """Whether the car may park under this session at the given time."""
         return self.start <= now < self.end
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryItem:
+    """A past parking session from the portal's history, with its final cost."""
+
+    session_id: int
+    permit_id: int
+    plate: str
+    label: str
+    start: datetime
+    end: datetime
+    cost: float | None
+    zone: str
+
+    @classmethod
+    def from_portal(cls, data: dict[str, Any]) -> HistoryItem | None:
+        """A history row, or None for what isn't a parking session (a top-up)."""
+        key = str(data.get("storeKey") or "")
+        if data.get("typeOfData") != "session" or not key[1:].isdigit():
+            return None
+        if not data.get("startDate") or not data.get("endDate"):
+            return None
+        cost = data.get("actualCost")
+        return cls(
+            session_id=int(key[1:]),
+            permit_id=int(data.get("permitId") or 0),
+            plate=normalize_plate(data.get("licensePlate") or ""),
+            label=data.get("lpComment") or "",
+            start=_from_portal_time(data["startDate"]),
+            end=_from_portal_time(data["endDate"]),
+            cost=round(float(cost), 2) if cost is not None else 0.0,
+            zone=data.get("parkingZone") or data.get("paidParkingAreaId") or "",
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -616,6 +653,56 @@ class ParkStartClient:
                     session = ParkingSession.from_portal(row)
                     sessions[session.session_id] = session
         return list(sessions.values())
+
+    async def async_get_history(
+        self, since: datetime, until: datetime | None = None
+    ) -> list[HistoryItem]:
+        """Return the account's past sessions in a period, with their final cost.
+
+        A read: during the sign-in pause it raises ParkStartSignedOutError.
+        """
+        page_filter = await self._sessions_page_filter()
+        if not page_filter.get("cstId"):
+            raise ParkStartConnectionError("Could not find the account's customer id")
+        until = until or datetime.now(UTC)
+        found: dict[int, HistoryItem] = {}
+        for page in range(HISTORY_MAX_PAGES):
+            result = await self._request(
+                "POST",
+                "/Customer/History/GetHistoryData/",
+                form={
+                    "skip": str(page * HISTORY_PAGE_SIZE),
+                    "take": str(HISTORY_PAGE_SIZE),
+                    "requireTotalCount": "true",
+                    "sort[0][selector]": "startDate",
+                    "sort[0][desc]": "true",
+                    "group": "",
+                    "searchOperation": "contains",
+                    "searchValue": "",
+                    "cstId": str(page_filter["cstId"]),
+                    "vstUserId": "0",
+                    "startDate": since.astimezone(PORTAL_TIMEZONE).isoformat(),
+                    "endDate": until.astimezone(PORTAL_TIMEZONE).isoformat(),
+                    "sortField": "startDate",
+                    "sortOrder": "desc",
+                    "searchString": "",
+                    "startIndex": "0",
+                    "pageSize": "0",
+                    "sortColumn": "",
+                    "sortDirection": "",
+                    "totalRows": "0",
+                    "pageCount": "-2147483648",
+                },
+                referer="/Customer/History/Index/",
+            )
+            rows = result.get("data") or []
+            for row in rows:
+                if (item := HistoryItem.from_portal(row)) is not None:
+                    found[item.session_id] = item
+            total = result.get("recordsTotal") or 0
+            if len(rows) < HISTORY_PAGE_SIZE or (page + 1) * HISTORY_PAGE_SIZE >= total:
+                break
+        return list(found.values())
 
     # -- changing --------------------------------------------------------------
 

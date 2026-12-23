@@ -55,7 +55,7 @@ from .const import (
     PERMIT_TYPE_GUEST,
     PERMIT_TYPE_RESIDENT,
 )
-from .history import ParkingHistory, PastSession
+from .history import KEEP_FOR, ParkingHistory, PastSession
 
 if TYPE_CHECKING:
     from .arrival import GuestManager
@@ -85,6 +85,14 @@ def guess_permit_type(permit: Permit, long_running: bool = False) -> str | None:
 
 
 type ParkStartConfigEntry = ConfigEntry[ParkStartCoordinator]
+
+# Reading the portal's history: first a while after setup, again after a session
+# ended (for its final cost) and every few hours; overlapping the last read.
+HISTORY_FIRST_READ = timedelta(minutes=1)
+HISTORY_AFTER_END = timedelta(minutes=2)
+HISTORY_READ_EVERY = timedelta(hours=6)
+HISTORY_RETRY = timedelta(minutes=30)
+HISTORY_OVERLAP = timedelta(days=2)
 
 SOURCE_HOME_ASSISTANT = "home_assistant"
 SOURCE_EXTERNAL = "external"
@@ -139,6 +147,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             hass, 1, f"{DOMAIN}.{entry.entry_id}.session_kinds"
         )
         self.history = ParkingHistory(hass, entry.entry_id)
+        self._history_timer: CALLBACK_TYPE | None = None
         # Session id -> how it was started (manual or automatic), for its limit.
         self.session_kinds: dict[int, str] = {}
         self._pending_kind: dict[str, str] = {}
@@ -273,6 +282,48 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             lambda: {"month": self.cost_month, "total": self.cost_total}, 1
         )
 
+    @callback
+    def schedule_history_read(self, delay: timedelta = HISTORY_FIRST_READ) -> None:
+        """Read the portal's history after a while; an earlier planned read moves."""
+        if self._history_timer:
+            self._history_timer()
+
+        @callback
+        def read(_now: datetime) -> None:
+            self._history_timer = None
+            # A task of the entry: unloading it cancels a read under way.
+            self.config_entry.async_create_background_task(
+                self.hass, self._async_read_history(), f"{DOMAIN} history"
+            )
+
+        self._history_timer = async_call_later(self.hass, delay, read)
+
+    async def _async_read_history(self) -> None:
+        """Take in the portal's history since the last read: final costs, and
+        sessions that started and ended between two updates. A read like any
+        other, so it never logs in during the sign-in pause."""
+        since = self.history.newest_confirmed_end()
+        since = since - HISTORY_OVERLAP if since else dt_util.utcnow() - KEEP_FOR
+        try:
+            items = await self.client.async_get_history(since)
+        except ParkStartAuthError as err:
+            # A failed login: never try again on our own (the portal asks for a
+            # captcha); the next update reports it.
+            _LOGGER.debug("Not reading the parking history: %s", err)
+            return
+        except ParkStartError as err:
+            _LOGGER.debug("Could not read the parking history yet: %s", err)
+            self.schedule_history_read(HISTORY_RETRY)
+            return
+        plates = self.data.all_plates() if self.data else []
+        names = {(p.permit_id, p.plate): p.name for p in plates}
+        if self.history.merge(
+            PastSession.from_history(item, name=names.get((item.permit_id, item.plate), ""))
+            for item in items
+        ):
+            self.async_update_listeners()
+        self.schedule_history_read(HISTORY_READ_EVERY)
+
     def _record_past(self, session: ParkingSession) -> None:
         """Keep an ended session in the history; a session stopped early ended now."""
         plate = self.find_plate(session.plate, session.permit_id)
@@ -334,6 +385,8 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                 source = self._pending_source.pop(f"stop:{session_id}", SOURCE_EXTERNAL)
                 self._add_cost(session)
                 self._record_past(session)
+                # The portal's history soon has its final cost.
+                self.schedule_history_read(HISTORY_AFTER_END)
                 if self.session_kinds.pop(session_id, None) is not None:
                     self._save_kinds()
                 self.hass.bus.async_fire(EVENT_SESSION_ENDED, self._event_data(session, source))
@@ -390,10 +443,10 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
 
     @callback
     def async_shutdown_timers(self) -> None:
-        for timer in (self._end_timer, self._limit_timer):
+        for timer in (self._end_timer, self._limit_timer, self._history_timer):
             if timer:
                 timer()
-        self._end_timer = self._limit_timer = None
+        self._end_timer = self._limit_timer = self._history_timer = None
         for pending in self.pending_starts.values():
             pending.cancel()
         self.pending_starts.clear()

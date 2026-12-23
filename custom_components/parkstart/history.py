@@ -16,12 +16,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from .api import ParkingSession, normalize_plate
+from .api import HistoryItem, ParkingSession, normalize_plate
 from .const import DOMAIN
 
 # How long and how many sessions to keep.
 KEEP_FOR = timedelta(days=400)
 KEEP_AT_MOST = 1000
+# A recorded and a portal session of the same car that started this close are one.
+SAME_START = timedelta(minutes=2)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +64,21 @@ class PastSession:
             zone=session.zone,
             started_by=started_by,
             confirmed=confirmed,
+        )
+
+    @classmethod
+    def from_history(cls, item: HistoryItem, *, name: str = "") -> PastSession:
+        """A session as the portal's history has it: confirmed, with its final cost."""
+        return cls(
+            session_id=item.session_id,
+            permit_id=item.permit_id,
+            plate=item.plate,
+            name=name or item.label,
+            start=item.start,
+            end=item.end,
+            cost=item.cost,
+            zone=item.zone,
+            confirmed=True,
         )
 
     @classmethod
@@ -117,7 +134,9 @@ class ParkingHistory:
         """Take in sessions from the portal's history. Whether anything changed."""
         changed = False
         for session in sessions:
-            known = self._sessions.get(session.session_id)
+            known = self._sessions.get(session.session_id) or self._same_session(session)
+            if known is not None and known.session_id != session.session_id:
+                del self._sessions[known.session_id]
             if known is not None and known.started_by and not session.started_by:
                 # The portal doesn't know how Home Assistant started it.
                 session = PastSession(**{**asdict(session), "started_by": known.started_by})
@@ -127,6 +146,23 @@ class ParkingHistory:
         if changed:
             self._trim_and_save()
         return changed
+
+    def _same_session(self, session: PastSession) -> PastSession | None:
+        """A session Home Assistant recorded that the portal lists under another id."""
+        return next(
+            (
+                s
+                for s in self._sessions.values()
+                if not s.confirmed
+                and s.plate == session.plate
+                and abs(s.start - session.start) <= SAME_START
+            ),
+            None,
+        )
+
+    def newest_confirmed_end(self) -> datetime | None:
+        """Up to when the portal's history has been read."""
+        return max((s.end for s in self._sessions.values() if s.confirmed), default=None)
 
     def sessions(
         self,

@@ -27,7 +27,7 @@ from custom_components.parkstart.const import (
     VERSION,
 )
 
-from .fake_portal import EMAIL, PASSWORD, PortalState
+from .fake_portal import EMAIL, PASSWORD, PortalState, history_row
 
 
 def test_portal_url() -> None:
@@ -571,3 +571,51 @@ async def test_history_keeps_ended_sessions(
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     assert [s.session_id for s in entry.runtime_data.history.sessions()] == [42]
+
+
+async def test_history_read_from_portal(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """The portal's history is read a while after setup and after a session ends;
+    it replaces what Home Assistant recorded itself, even under another id."""
+    now = dt_util.now().astimezone(dt_util.get_time_zone("Europe/Amsterdam"))
+    start = (now - timedelta(hours=1)).replace(second=0, microsecond=0)
+    portal_state.sessions = [
+        {
+            "id": 42,
+            "permitId": 10001,
+            "lp": "XX000X",
+            "lpDescription": "Visitor A",
+            "timeStartUtc": start.strftime("%Y-%m-%dT%H:%M:00"),
+            "timeEndUtc": (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:00"),
+            "costMoney": 0.5,
+            "isActive": True,
+        }
+    ]
+    await entry.runtime_data.async_refresh()
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.parking_xx000x"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert [s.confirmed for s in entry.runtime_data.history.sessions()] == [False]
+
+    utc = "%Y-%m-%dT%H:%M:%SZ"
+    portal_state.history = [
+        history_row(
+            4000042,
+            "XX000X",
+            dt_util.as_utc(start).strftime(utc),
+            dt_util.utcnow().strftime(utc),
+            0.51,
+        ),
+        history_row(4000007, "YY111Y", "2026-01-05T09:00:00Z", "2026-01-05T11:00:00Z", 0.8),
+    ]
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=3))
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    history = entry.runtime_data.history.sessions()
+    assert [s.session_id for s in history] == [4000042, 4000007]
+    assert history[0].confirmed
+    assert history[0].cost == 0.51
+    assert history[0].name == "Visitor A"
+    assert history[0].started_by == "manual"

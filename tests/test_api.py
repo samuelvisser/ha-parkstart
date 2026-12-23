@@ -16,7 +16,7 @@ from custom_components.parkstart.api import (
     normalize_plate,
 )
 
-from .fake_portal import EMAIL, PASSWORD, PortalState
+from .fake_portal import EMAIL, PASSWORD, PortalState, history_row, top_up_row
 
 
 def test_normalize_plate() -> None:
@@ -221,3 +221,46 @@ async def test_forbidden_after_login_raises(
     with pytest.raises(ParkStartConnectionError, match="403"):
         await client.async_get_permits()
     assert portal_state.logins == 2
+
+
+async def test_history(client: ParkStartClient, portal_state: PortalState) -> None:
+    """The history page's sessions with their final cost; top-ups are left out."""
+    portal_state.history = [
+        history_row(4000002, "XX000X", "2026-03-02T09:00:00Z", "2026-03-02T12:30:00Z", 1.253333),
+        top_up_row("2026-03-01T08:00:00Z"),
+        history_row(4000001, "YY111Y", "2026-03-01T09:00:00Z", "2026-03-01T09:00:00Z", None),
+    ]
+    items = await client.async_get_history(datetime(2026, 1, 1, tzinfo=UTC))
+    assert sorted(i.session_id for i in items) == [4000001, 4000002]
+    first = next(i for i in items if i.session_id == 4000002)
+    assert first.plate == "XX000X"
+    assert first.cost == 1.25
+    assert first.start == datetime(2026, 3, 2, 9, 0, tzinfo=UTC)
+    assert next(i for i in items if i.session_id == 4000001).cost == 0.0
+    assert portal_state.history_reads[0]["startDate"].startswith("2026-01-01T01:00:00+01:00")
+
+
+async def test_history_pages(
+    client: ParkStartClient, portal_state: PortalState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("custom_components.parkstart.api.HISTORY_PAGE_SIZE", 2)
+    portal_state.history = [
+        history_row(
+            4000000 + n, "XX000X", f"2026-03-{n:02}T09:00:00Z", f"2026-03-{n:02}T10:00:00Z", 1
+        )
+        for n in range(5, 0, -1)
+    ]
+    items = await client.async_get_history(datetime(2026, 1, 1, tzinfo=UTC))
+    assert len(items) == 5
+    assert len(portal_state.history_reads) == 3
+
+
+async def test_history_waits_when_signed_out(
+    client: ParkStartClient, portal_state: PortalState
+) -> None:
+    """Reading the history is a read: it never logs in during the sign-in pause."""
+    await client.async_get_permits()
+    portal_state.expire_next = True
+    with pytest.raises(ParkStartSignedOutError):
+        await client.async_get_history(datetime(2026, 1, 1, tzinfo=UTC))
+    assert portal_state.logins == 1
