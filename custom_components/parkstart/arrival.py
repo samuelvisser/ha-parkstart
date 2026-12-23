@@ -1,18 +1,24 @@
-"""Guest settings, and starting parking when a guest's device arrives.
+"""Guest settings, and parking that follows a guest's devices.
 
 A guest can have arrival entities, such as the device trackers of their phones
-on the home Wi-Fi. When one of them comes home, parking starts. Once all of
-them have been away for the guest's leave delay, parking that arrival started
-stops again.
-Parking started any other way (a switch, a schedule, the app) is never stopped
-by a departure.
+on the home Wi-Fi. Each has an arrival mode:
+
+- start and stop (the default): when it comes home, parking starts. Once all of
+  the guest's devices have been away for the leave delay, parking that arrival
+  started stops again. Parking started any other way (a switch, a schedule, the
+  app) is never stopped by such a departure.
+- stop only: for someone who doesn't always come by car. Arriving starts
+  nothing, but when it left while the car was parked, and all of the guest's
+  devices have been away for the leave delay, whatever parking the guest has
+  running stops: leaving while parked means leaving by car.
 """
 
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.const import STATE_HOME, STATE_NOT_HOME, STATE_OFF, STATE_ON
@@ -34,22 +40,59 @@ AWAY_STATES = {STATE_NOT_HOME, STATE_OFF}
 DEFAULT_LEAVE_DELAY_MINUTES = 30
 
 
+class ArrivalMode(StrEnum):
+    """What one arrival device does."""
+
+    # Arriving starts parking; leaving stops parking that the arrival started.
+    START_AND_STOP = "start_and_stop"
+    # Arriving starts nothing; leaving while parked stops the guest's parking.
+    STOP_ONLY = "stop_only"
+
+
+def _modes(data: Any, entities: tuple[str, ...]) -> dict[str, ArrivalMode]:
+    """Each device's arrival mode, keeping only devices of the guest and only
+    modes other than the default."""
+    modes: dict[str, ArrivalMode] = {}
+    for entity_id, mode in (data or {}).items():
+        try:
+            mode = ArrivalMode(mode)
+        except ValueError:
+            continue
+        if entity_id in entities and mode is not ArrivalMode.START_AND_STOP:
+            modes[entity_id] = mode
+    return modes
+
+
 @dataclass(slots=True)
 class GuestSettings:
     """What Home Assistant keeps about a guest besides what ParkStart stores."""
 
     arrival_entities: tuple[str, ...] = ()
     leave_delay: int = DEFAULT_LEAVE_DELAY_MINUTES
+    # Devices whose mode isn't the default (start and stop).
+    arrival_modes: dict[str, ArrivalMode] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.arrival_entities = tuple(dict.fromkeys(self.arrival_entities))
+        self.arrival_modes = _modes(self.arrival_modes, self.arrival_entities)
+
+    def mode(self, entity_id: str) -> ArrivalMode:
+        return self.arrival_modes.get(entity_id, ArrivalMode.START_AND_STOP)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> GuestSettings:
         return cls(
-            arrival_entities=tuple(dict.fromkeys(data.get("arrival_entities") or [])),
+            arrival_entities=tuple(data.get("arrival_entities") or ()),
             leave_delay=int(data.get("leave_delay", DEFAULT_LEAVE_DELAY_MINUTES)),
+            arrival_modes=data.get("arrival_modes") or {},
         )
 
     def to_dict(self) -> dict[str, Any]:
-        return {"arrival_entities": list(self.arrival_entities), "leave_delay": self.leave_delay}
+        return {
+            "arrival_entities": list(self.arrival_entities),
+            "leave_delay": self.leave_delay,
+            "arrival_modes": {e: str(m) for e, m in self.arrival_modes.items()},
+        }
 
 
 class GuestManager:
@@ -132,7 +175,7 @@ class GuestManager:
         # restart, a reconnect) must not start a paid session.
         if old.state in AWAY_STATES and new.state in ARRIVED_STATES:
             for plate in plates:
-                await self._async_arrived(plate)
+                await self._async_arrived(plate, entity_id)
         elif old.state in ARRIVED_STATES and new.state in AWAY_STATES:
             for plate in plates:
                 if not self._any_home(plate):
@@ -146,9 +189,27 @@ class GuestManager:
                 return True
         return False
 
-    async def _async_arrived(self, plate: str) -> None:
+    def _left_while_parked(self, plate: str) -> bool:
+        """Whether a stop-only device of the guest left while the car was parked."""
+        running = self.coordinator.running_session(plate)
+        if running is None:
+            return False
+        settings = self.get(plate)
+        for entity_id in settings.arrival_entities:
+            if settings.mode(entity_id) is not ArrivalMode.STOP_ONLY:
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is None or state.state not in AWAY_STATES:
+                continue
+            if state.last_changed > running.start:
+                return True
+        return False
+
+    async def _async_arrived(self, plate: str, entity_id: str) -> None:
         if cancel := self._leave_timers.pop(plate, None):
             cancel()
+        if self.get(plate).mode(entity_id) is ArrivalMode.STOP_ONLY:
+            return
         if self.coordinator.running_session(plate) is not None:
             return
         saved = self.coordinator.find_plate(plate)
@@ -169,7 +230,9 @@ class GuestManager:
 
     @callback
     def _left(self, plate: str) -> None:
-        if plate not in self._arrival_sessions:
+        # A stop-only device that left while parked: the guest left by car.
+        stop_any = self._left_while_parked(plate)
+        if not stop_any and plate not in self._arrival_sessions:
             return
         if cancel := self._leave_timers.pop(plate, None):
             cancel()
@@ -180,8 +243,11 @@ class GuestManager:
             session_id = self._arrival_sessions.pop(plate, None)
             self._save()
             running = self.coordinator.running_session(plate)
-            # Stop only the session the arrival started, never a later one.
-            if running is None or running.session_id != session_id:
+            if running is None:
+                return
+            # Start and stop: stop only the session the arrival started, never a
+            # later one. Stop only: whatever is running, however it started.
+            if not stop_any and running.session_id != session_id:
                 return
             _LOGGER.info("%s left, stopping parking", plate)
             try:

@@ -237,7 +237,11 @@
         },
         "leave_delay": {
           "name": "Stoppen na vertrek",
-          "description": "Minuten dat het apparaat weg moet zijn voordat parkeren dat bij aankomst startte stopt."
+          "description": "Minuten dat alle apparaten weg moeten zijn voordat het parkeren stopt (welk parkeren: zie het aankomstgedrag)."
+        },
+        "stop_only_entities": {
+          "name": "Alleen parkeren stoppen",
+          "description": "Aankomstapparaten die parkeren alleen stoppen, voor iemand die niet altijd met de auto komt: aankomst start niets, maar vertrek terwijl de auto geparkeerd staat stopt het, hoe het ook gestart is. De andere aankomstapparaten starten en stoppen het parkeren."
         },
         "config_entry_id": {
           "name": "Account",

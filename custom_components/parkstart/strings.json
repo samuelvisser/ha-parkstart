@@ -237,7 +237,11 @@
         },
         "leave_delay": {
           "name": "Stop after leaving",
-          "description": "Minutes the device must be away before parking that arrival started stops."
+          "description": "Minutes all devices must be away before parking stops (see the arrival mode for which parking)."
+        },
+        "stop_only_entities": {
+          "name": "Only stop parking",
+          "description": "Arrival devices that only stop parking, for someone who doesn't always come by car: arriving starts nothing, but leaving while the car is parked stops it, however it was started. The other arrival devices start and stop parking."
         },
         "config_entry_id": {
           "name": "Account",

@@ -115,6 +115,14 @@ set_guest:
           max: 1440
           unit_of_measurement: min
           mode: box
+    stop_only_entities:
+      selector:
+        entity:
+          multiple: true
+          domain:
+            - device_tracker
+            - person
+            - binary_sensor
     config_entry_id:
       selector:
         config_entry:

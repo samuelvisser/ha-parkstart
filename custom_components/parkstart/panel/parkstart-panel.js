@@ -44,7 +44,14 @@ const TEXT = {
     arrivalDevice: "Arrival devices",
     multipleHelp: "Pick one or more, for example the phones of everyone who comes in this car. Pick none to turn arrival off.",
     arrivalHelp:
-      "Parking starts when one of these devices comes home, such as the guest's phone on your Wi-Fi, and stops once all of them have been away for the delay below. Parking started any other way is never stopped by it.",
+      "Pick devices that are home when the guest is, such as the guest's phone on your Wi-Fi, and what each one does:",
+    arrivalMode: "What this device does",
+    modeStartAndStop: "Starts and stops parking",
+    modeStopOnly: "Only stops parking",
+    modeStartAndStopHelp:
+      "parking starts when it comes home, and stops once all of the guest's devices have been away for the delay below. Parking started any other way is never stopped by it.",
+    modeStopOnlyHelp:
+      "for someone who doesn't always come by car. Arriving starts nothing, but if it leaves while the car is parked, the parking stops once all of the guest's devices have been away for the delay below, however it was started.",
     none: "None",
     onWifi: "On your Wi-Fi now (newest first)",
     allDevices: "Everything else",
@@ -117,7 +124,14 @@ const TEXT = {
     arrivalDevice: "Aankomstapparaten",
     multipleHelp: "Kies er één of meer, bijvoorbeeld de telefoons van iedereen die met deze auto komt. Kies er geen om aankomst uit te zetten.",
     arrivalHelp:
-      "Parkeren start zodra een van deze apparaten thuiskomt, zoals de telefoon van de gast op je wifi, en stopt als ze allemaal de vertraging hieronder weg zijn. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
+      "Kies apparaten die thuis zijn als de gast er is, zoals de telefoon van de gast op je wifi, en wat elk ervan doet:",
+    arrivalMode: "Wat dit apparaat doet",
+    modeStartAndStop: "Start en stopt parkeren",
+    modeStopOnly: "Stopt parkeren alleen",
+    modeStartAndStopHelp:
+      "parkeren start zodra het thuiskomt, en stopt als alle apparaten van de gast de vertraging hieronder weg zijn. Parkeren dat op een andere manier startte wordt hierdoor nooit gestopt.",
+    modeStopOnlyHelp:
+      "voor iemand die niet altijd met de auto komt. Aankomst start niets, maar vertrekt het terwijl de auto geparkeerd staat, dan stopt het parkeren als alle apparaten van de gast de vertraging hieronder weg zijn, hoe het ook gestart is.",
     none: "Geen",
     onWifi: "Nu op je wifi (nieuwste eerst)",
     allDevices: "Overige",
@@ -301,15 +315,30 @@ class ParkStartPanel extends HTMLElement {
 
   // A searchable checkbox list: a native multiple <select> is unusable on phones
   // ("0 items" behind a wheel) and as wide as its longest device name.
-  _arrivalOptions(selected = []) {
+  _arrivalOptions(selected = [], modes = {}) {
     const states = this._hass?.states || {};
     const name = (id) => states[id]?.attributes.friendly_name || id;
+    // Each picked device says what it does; the choice shows once it is picked.
+    const mode = (id) =>
+      `<select class="pick-mode" data-mode="${esc(id)}" aria-label="${esc(this._t.arrivalMode)}">
+        ${["start_and_stop", "stop_only"]
+          .map(
+            (value) =>
+              `<option value="${value}" ${(modes[id] || "start_and_stop") === value ? "selected" : ""}>${esc(
+                value === "stop_only" ? this._t.modeStopOnly : this._t.modeStartAndStop,
+              )}</option>`,
+          )
+          .join("")}
+      </select>`;
     const option = (id, extra = "") =>
-      `<label class="pick" data-search="${esc(`${name(id)} ${id}`.toLowerCase())}">
-        <input type="checkbox" name="arrival_entities" value="${esc(id)}" ${selected.includes(id) ? "checked" : ""}>
-        <span><span class="pick-name">${esc(name(id))}${esc(extra)}</span>
-        <span class="pick-id">${esc(id)}</span></span>
-      </label>`;
+      `<div class="pick" data-search="${esc(`${name(id)} ${id}`.toLowerCase())}">
+        <label>
+          <input type="checkbox" name="arrival_entities" value="${esc(id)}" ${selected.includes(id) ? "checked" : ""}>
+          <span><span class="pick-name">${esc(name(id))}${esc(extra)}</span>
+          <span class="pick-id">${esc(id)}</span></span>
+        </label>
+        ${mode(id)}
+      </div>`;
     const ids = Object.keys(states).filter((id) => /^(device_tracker|person|binary_sensor)\./.test(id));
     // Devices on the home network now, newest first: a guest who just joined
     // the Wi-Fi is at the top. Devices already picked come first of all.
@@ -452,10 +481,14 @@ class ParkStartPanel extends HTMLElement {
     const settings = this._open[key]
       ? `<form class="settings" data-action="save-settings" ${data}>
           <p class="muted">${esc(t.arrivalHelp)}</p>
+          <ul class="muted mode-help">
+            <li><strong>${esc(t.modeStartAndStop)}:</strong> ${esc(t.modeStartAndStopHelp)}</li>
+            <li><strong>${esc(t.modeStopOnly)}:</strong> ${esc(t.modeStopOnlyHelp)}</li>
+          </ul>
           <div class="field">
             <span>${esc(t.arrivalDevice)}</span>
             <input type="search" data-filter placeholder="${esc(t.search)}">
-            <div class="picks">${this._arrivalOptions(guest.arrival_entities)}</div>
+            <div class="picks">${this._arrivalOptions(guest.arrival_entities, guest.arrival_modes || {})}</div>
             <span class="muted">${esc(t.multipleHelp)}</span>
           </div>
           <label>${esc(t.leaveDelay)}
@@ -727,6 +760,12 @@ class ParkStartPanel extends HTMLElement {
           (box) => box.value,
         ),
         leave_delay: Number(values.leave_delay || 0),
+        // Only devices that don't start and stop (the default) are sent.
+        arrival_modes: Object.fromEntries(
+          [...form.querySelectorAll("select[data-mode]")]
+            .filter((select) => select.value !== "start_and_stop")
+            .map((select) => [select.dataset.mode, select.value]),
+        ),
       });
       if (!this._error) {
         this._open[`${form.dataset.entry}|${form.dataset.plate}`] = false;
@@ -783,6 +822,7 @@ const STYLE = `
   .sub.warn { color: var(--warning-color, #c77700); }
   .on { color: var(--success-color, #2e7d32); font-weight: 500; }
   .muted { color: var(--secondary-text-color); }
+  .mode-help { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
   .plate { background: #f6c700; color: #111; font-weight: 700; letter-spacing: 1px; padding: 4px 10px;
     border-radius: 4px; border: 2px solid #111; font-family: monospace; font-size: 15px; min-width: 76px;
     text-align: center; }
@@ -809,8 +849,11 @@ const STYLE = `
   .pick-group[hidden], .pick[hidden] { display: none; }
   .pick-title { position: sticky; top: 0; background: var(--secondary-background-color); padding: 6px 10px;
     font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .5px; }
-  .settings .pick { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; cursor: pointer;
-    border-top: 1px solid var(--divider-color); color: var(--primary-text-color); font-size: 14px; }
+  .settings .pick { padding: 8px 10px; border-top: 1px solid var(--divider-color); }
+  .settings .pick > label { display: flex; gap: 10px; align-items: flex-start; cursor: pointer;
+    color: var(--primary-text-color); font-size: 14px; }
+  .settings .pick-mode { display: none; margin: 6px 0 0 30px; width: calc(100% - 30px); }
+  .settings .pick:has(input:checked) .pick-mode { display: block; }
   .pick input { width: 20px; height: 20px; margin: 0; flex: none; }
   .pick-name { display: block; }
   .pick-id { display: block; font-size: 12px; color: var(--secondary-text-color); }
