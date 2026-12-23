@@ -192,6 +192,9 @@ const REPEATS = {
   every4: "FREQ=WEEKLY;INTERVAL=4",
   monthly: "FREQ=MONTHLY",
 };
+// States in which an arrival device counts as home (as in arrival.py).
+const ARRIVED_STATES = new Set(["home", "on"]);
+
 const RRULE_DAYS = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
 
 const esc = (value) =>
@@ -521,12 +524,16 @@ class ParkStartPanel extends HTMLElement {
     const planned = guest.planned
       .map((p) => `<span class="muted">${esc(this._fmt("planned", { time: this._time(p.start) }))}</span>`)
       .join(" ");
+    // The guest's devices that are home right now, each on a line of its own.
     const arrival = guest.arrival_entities
+      .filter((id) => ARRIVED_STATES.has(this._hass.states[id]?.state))
       .map(
         (id) =>
-          `<span class="chip">📶 ${esc(this._hass.states[id]?.attributes.friendly_name || id)}</span>`,
+          `<div class="device"><span class="chip">📶 ${esc(
+            this._hass.states[id]?.attributes.friendly_name || id,
+          )}</span></div>`,
       )
-      .join(" ");
+      .join("");
     const data = `data-entry="${esc(account.entry_id)}" data-plate="${esc(guest.plate)}" data-permit="${esc(
       guest.permit_id,
     )}"`;
@@ -564,7 +571,8 @@ class ParkStartPanel extends HTMLElement {
           <div class="guest-text">
             <strong>${esc(guest.name)}</strong>
             <div class="sub">${[guest.vehicle, guest.color].filter(Boolean).map(esc).join(" · ")}</div>
-            <div class="sub">${status} ${planned} ${arrival}</div>
+            <div class="sub">${status} ${planned}</div>
+            ${arrival}
           </div>
           <div class="actions">
             ${
@@ -889,7 +897,8 @@ const STYLE = `
   .plate { background: #f6c700; color: #111; font-weight: 700; letter-spacing: 1px; padding: 4px 10px;
     border-radius: 4px; border: 2px solid #111; font-family: monospace; font-size: 15px; min-width: 76px;
     text-align: center; }
-  .chip { background: var(--secondary-background-color); border-radius: 10px; padding: 1px 8px; }
+  .chip { background: var(--secondary-background-color); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
+  .device { margin-top: 4px; }
   .actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .park-until { font-size: 13px; color: var(--secondary-text-color); }
   button { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, white); border: none;
