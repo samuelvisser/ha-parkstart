@@ -24,8 +24,10 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.const import STATE_HOME, STATE_NOT_HOME, STATE_OFF, STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .api import normalize_plate
 from .const import DOMAIN
@@ -38,6 +40,35 @@ _LOGGER = logging.getLogger(__name__)
 ARRIVED_STATES = {STATE_HOME, STATE_ON}
 AWAY_STATES = {STATE_NOT_HOME, STATE_OFF}
 DEFAULT_LEAVE_DELAY_MINUTES = 30
+
+
+# Domains whose entities can tell that someone is home.
+ARRIVAL_DOMAINS = ("device_tracker", "person", "binary_sensor")
+# How far back a device switched off by its integration still counts as new.
+NEW_DEVICE_AGE = timedelta(days=30)
+
+
+def new_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
+    """Device trackers their integration added switched off, newest first: some
+    routers add every new client like that, such as a guest's phone that just
+    joined the Wi-Fi. Picking one as an arrival device switches it on."""
+    since = dt_util.utcnow() - NEW_DEVICE_AGE
+    found = [
+        entry
+        for entry in er.async_get(hass).entities.values()
+        if entry.domain == "device_tracker"
+        and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        and entry.created_at >= since
+    ]
+    found.sort(key=lambda entry: entry.created_at, reverse=True)
+    return [
+        {
+            "entity_id": entry.entity_id,
+            "name": entry.name or entry.original_name or "",
+            "created_at": entry.created_at.isoformat(),
+        }
+        for entry in found
+    ]
 
 
 class ArrivalMode(StrEnum):
@@ -134,10 +165,17 @@ class GuestManager:
         return self.settings.get(normalize_plate(plate), GuestSettings())
 
     async def async_set(self, plate: str, settings: GuestSettings) -> None:
-        """Change a guest's settings."""
+        """Change a guest's settings. A picked device that its integration added
+        switched off (as some routers do with new clients) is switched on."""
+        registry = er.async_get(self.hass)
         for entity_id in settings.arrival_entities:
-            if self.hass.states.get(entity_id) is None:
+            if self.hass.states.get(entity_id) is not None:
+                continue
+            entry = registry.async_get(entity_id)
+            if entry is None or entry.disabled_by is None:
                 raise HomeAssistantError(f"{entity_id} does not exist")
+            _LOGGER.info("Switching on %s, picked as an arrival device", entity_id)
+            registry.async_update_entity(entity_id, disabled_by=None)
         key = normalize_plate(plate)
         if settings == GuestSettings():
             self.settings.pop(key, None)
