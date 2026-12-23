@@ -524,15 +524,14 @@ class ParkStartPanel extends HTMLElement {
     const planned = guest.planned
       .map((p) => `<span class="muted">${esc(this._fmt("planned", { time: this._time(p.start) }))}</span>`)
       .join(" ");
-    // The guest's devices that are home right now, each on a line of its own.
+    // The guest's devices, each on a line of its own; only those home right
+    // now carry the connected icon.
     const arrival = guest.arrival_entities
-      .filter((id) => ARRIVED_STATES.has(this._hass.states[id]?.state))
-      .map(
-        (id) =>
-          `<div class="device"><span class="chip">📶 ${esc(
-            this._hass.states[id]?.attributes.friendly_name || id,
-          )}</span></div>`,
-      )
+      .map((id) => {
+        const home = ARRIVED_STATES.has(this._hass.states[id]?.state);
+        const name = esc(this._hass.states[id]?.attributes.friendly_name || id);
+        return `<div class="device"><span class="chip${home ? "" : " away"}">${home ? "📶 " : ""}${name}</span></div>`;
+      })
       .join("");
     const data = `data-entry="${esc(account.entry_id)}" data-plate="${esc(guest.plate)}" data-permit="${esc(
       guest.permit_id,
@@ -899,6 +898,7 @@ const STYLE = `
     text-align: center; }
   .chip { background: var(--secondary-background-color); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
   .device { margin-top: 4px; }
+  .chip.away { color: var(--secondary-text-color); }
   .actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .park-until { font-size: 13px; color: var(--secondary-text-color); }
   button { background: var(--primary-color, #03a9f4); color: var(--text-primary-color, white); border: none;
