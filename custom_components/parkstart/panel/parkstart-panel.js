@@ -347,8 +347,10 @@ class ParkStartPanel extends HTMLElement {
     // The server leaves out resident permits (a resident's own car): only guests.
     const guests = account.guests;
     // Parked guests (or about to be) get a section of their own, above the rest.
-    const parked = guests.filter((g) => g.parked);
-    const others = guests.filter((g) => !g.parked);
+    // (A server older than the page sends no "parked": fall back on the session.)
+    const isParked = (g) => g.parked ?? Boolean(g.session);
+    const parked = guests.filter(isParked);
+    const others = guests.filter((g) => !isParked(g));
     const balances = account.permits
       .filter((p) => p.balance !== null && p.balance !== undefined)
       .map(
