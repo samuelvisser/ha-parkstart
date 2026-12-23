@@ -277,11 +277,18 @@ async def test_switched_off_devices_switched_on_when_picked(
     registry = er.async_get(hass)
     now = dt_util.utcnow()
     freezer.move_to(now - timedelta(days=40))
+    from homeassistant.helpers import device_registry as dr
+
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id,
+        connections={(dr.CONNECTION_NETWORK_MAC, "aa:bb:cc:00:00:03")},
+        name="Phone",
+    )
     old = registry.async_get_or_create(
         "device_tracker",
         "router_example",
         "aa:bb:cc:00:00:03",
-        original_name="Phone seen long ago",
+        device_id=device.id,
         disabled_by=er.RegistryEntryDisabler.INTEGRATION,
     )
     freezer.move_to(now)
@@ -308,6 +315,9 @@ async def test_switched_off_devices_switched_on_when_picked(
     assert [d["entity_id"] for d in devices] == [new.entity_id, old.entity_id]
     assert devices[0]["name"] == "New phone"
     assert [d["new"] for d in devices] == [True, False]
+    # Without an entity name, the device's name; and its Wi-Fi address.
+    assert devices[1]["name"] == "Phone"
+    assert devices[1]["mac"] == "aa:bb:cc:00:00:03"
 
     await client.send_json_auto_id(
         {
