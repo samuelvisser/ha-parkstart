@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -162,6 +162,9 @@ class GuestManager:
         self._arrival_sessions: dict[str, int] = {}
         self._unsub_track: CALLBACK_TYPE | None = None
         self._leave_timers: dict[str, CALLBACK_TYPE] = {}
+        # Plate -> when the leave timer stops parking, and whether it stops
+        # whatever runs (a stop-only device left) or only the arrival's session.
+        self._leave_due: dict[str, tuple[datetime, bool]] = {}
 
     async def async_setup(self) -> None:
         stored = await self._store.async_load() or {}
@@ -182,6 +185,27 @@ class GuestManager:
         for cancel in self._leave_timers.values():
             cancel()
         self._leave_timers.clear()
+        self._leave_due.clear()
+
+    def leave_stop_at(self, plate: str) -> datetime | None:
+        """When parking stops because the guest left, if it is going to."""
+        plate = normalize_plate(plate)
+        if (due := self._leave_due.get(plate)) is None:
+            return None
+        at, stop_any = due
+        running = self.coordinator.running_session(plate)
+        if running is None:
+            return None
+        if not stop_any and running.session_id != self._arrival_sessions.get(plate):
+            return None
+        return at
+
+    @callback
+    def _cancel_leave(self, plate: str) -> None:
+        if cancel := self._leave_timers.pop(plate, None):
+            cancel()
+        if self._leave_due.pop(plate, None) is not None:
+            self.coordinator.async_update_listeners()
 
     def get(self, plate: str) -> GuestSettings:
         return self.settings.get(normalize_plate(plate), GuestSettings())
@@ -266,8 +290,7 @@ class GuestManager:
         return False
 
     async def _async_arrived(self, plate: str, entity_id: str) -> None:
-        if cancel := self._leave_timers.pop(plate, None):
-            cancel()
+        self._cancel_leave(plate)
         if self.get(plate).mode(entity_id) is ArrivalMode.STOP_ONLY:
             return
         if self.coordinator.running_session(plate) is not None:
@@ -294,12 +317,13 @@ class GuestManager:
         stop_any = self._left_while_parked(plate)
         if not stop_any and plate not in self._arrival_sessions:
             return
-        if cancel := self._leave_timers.pop(plate, None):
-            cancel()
+        self._cancel_leave(plate)
         delay = timedelta(minutes=self.get(plate).leave_delay)
 
         async def stop(_now: Any) -> None:
             self._leave_timers.pop(plate, None)
+            self._leave_due.pop(plate, None)
+            self.coordinator.async_update_listeners()
             session_id = self._arrival_sessions.pop(plate, None)
             self._save()
             running = self.coordinator.running_session(plate)
@@ -316,3 +340,5 @@ class GuestManager:
                 _LOGGER.error("Could not stop parking for %s: %s", plate, err)
 
         self._leave_timers[plate] = async_call_later(self.hass, delay, stop)
+        self._leave_due[plate] = (dt_util.utcnow() + delay, stop_any)
+        self.coordinator.async_update_listeners()

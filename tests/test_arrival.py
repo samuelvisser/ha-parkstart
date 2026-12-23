@@ -59,11 +59,17 @@ async def test_arrival_and_departure(
         hass.states.async_set(PHONE, "not_home")
         await hass.async_block_till_done()
         assert [delay for delay, _ in timers] == [timedelta(minutes=10)]
+        # The page counts down to the stop.
+        guests = entry.runtime_data.guests
+        stop_at = guests.leave_stop_at("XX000X")
+        assert stop_at is not None
+        assert timedelta(minutes=9) < stop_at - dt_util.utcnow() <= timedelta(minutes=10)
         # Coming back within the delay keeps parking going.
         hass.states.async_set(PHONE, "home")
         await hass.async_block_till_done()
         assert timers == []
         assert len(portal_state.starts) == 1
+        assert guests.leave_stop_at("XX000X") is None
 
         # The second phone arrives and the first leaves: still here.
         hass.states.async_set(PHONE_2, "home")
@@ -77,6 +83,7 @@ async def test_arrival_and_departure(
         await hass.async_block_till_done()
     assert len(portal_state.stops) == 1
     assert hass.states.get("switch.parking_xx000x").state == "off"
+    assert guests.leave_stop_at("XX000X") is None
 
 
 async def test_departure_leaves_other_parking_alone(
@@ -96,6 +103,7 @@ async def test_departure_leaves_other_parking_alone(
     hass.states.async_set(PHONE, "not_home")
     await hass.async_block_till_done()
     assert entry.runtime_data.guests._leave_timers == {}
+    assert entry.runtime_data.guests.leave_stop_at("XX000X") is None
 
 
 async def test_restart_does_not_start_parking(
