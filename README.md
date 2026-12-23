@@ -160,6 +160,12 @@ Import one under **Settings › Automations & scenes › Blueprints › Import b
 on GitHub, then create an automation from it. Each blueprint has a language choice (English or
 Nederlands) for its messages.
 
+### History
+
+The bottom of the page lists past guest parking, newest first, with what each session cost and
+a total per month. Home Assistant keeps a session once it has seen it end (for a year), so the
+history starts when you install the integration.
+
 ### Actions
 
 | Action | What it does |
@@ -169,6 +175,7 @@ Nederlands) for its messages.
 | `parkstart.add_guest` | Save a plate with a name in ParkStart. |
 | `parkstart.remove_guest` | Remove a saved plate from ParkStart. |
 | `parkstart.set_guest` | Set a guest's arrival devices, which of them only stop parking, and the leave delay. |
+| `parkstart.get_history` | Return past sessions with their cost, newest first: for guests or a plate, in a period (`since`, `until`), at most `limit`. |
 
 ```yaml
 action: parkstart.start_parking
@@ -176,6 +183,15 @@ target:
   entity_id: switch.parking_cleaner
 data:
   duration: { hours: 3 }
+```
+
+```yaml
+action: parkstart.get_history
+data:
+  since: "2026-01-01 00:00:00"
+response_variable: history
+# history.sessions: plate, name, start, end, minutes, cost, started_by, ...
+# history.total_cost: what they cost together
 ```
 
 ### Events

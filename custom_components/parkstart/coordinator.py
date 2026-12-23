@@ -55,6 +55,7 @@ from .const import (
     PERMIT_TYPE_GUEST,
     PERMIT_TYPE_RESIDENT,
 )
+from .history import ParkingHistory, PastSession
 
 if TYPE_CHECKING:
     from .arrival import GuestManager
@@ -137,6 +138,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         self._kind_store: Store[dict[str, str]] = Store(
             hass, 1, f"{DOMAIN}.{entry.entry_id}.session_kinds"
         )
+        self.history = ParkingHistory(hass, entry.entry_id)
         # Session id -> how it was started (manual or automatic), for its limit.
         self.session_kinds: dict[int, str] = {}
         self._pending_kind: dict[str, str] = {}
@@ -153,6 +155,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             self.cost_total = float(stored.get("total", 0.0))
         kinds = await self._kind_store.async_load() or {}
         self.session_kinds = {int(k): v for k, v in kinds.items()}
+        await self.history.async_load()
 
     def _save_kinds(self) -> None:
         self._kind_store.async_delay_save(
@@ -270,6 +273,18 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             lambda: {"month": self.cost_month, "total": self.cost_total}, 1
         )
 
+    def _record_past(self, session: ParkingSession) -> None:
+        """Keep an ended session in the history; a session stopped early ended now."""
+        plate = self.find_plate(session.plate, session.permit_id)
+        self.history.record(
+            PastSession.from_session(
+                session,
+                name=plate.name if plate else "",
+                end=min(session.end, dt_util.utcnow()),
+                started_by=self.started_by(session),
+            )
+        )
+
     # -- polling ---------------------------------------------------------------
 
     async def _async_update_data(self) -> ParkStartData:
@@ -318,6 +333,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             if session_id not in new_ids:
                 source = self._pending_source.pop(f"stop:{session_id}", SOURCE_EXTERNAL)
                 self._add_cost(session)
+                self._record_past(session)
                 if self.session_kinds.pop(session_id, None) is not None:
                     self._save_kinds()
                 self.hass.bus.async_fire(EVENT_SESSION_ENDED, self._event_data(session, source))

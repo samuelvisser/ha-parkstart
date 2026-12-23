@@ -6,7 +6,13 @@ from datetime import datetime, timedelta
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceCall,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
@@ -27,6 +33,7 @@ from .const import (
     ATTR_STOP_ONLY_ENTITIES,
     DOMAIN,
     SERVICE_ADD_GUEST,
+    SERVICE_GET_HISTORY,
     SERVICE_REMOVE_GUEST,
     SERVICE_SET_GUEST,
     SERVICE_START_PARKING,
@@ -76,6 +83,22 @@ ADD_SCHEMA = vol.Schema(
         vol.Optional(ATTR_PERMIT_ID): vol.Coerce(int),
     }
 )
+
+
+HISTORY_SCHEMA = vol.Schema(
+    {
+        **_PLATE_OR_ENTITY,
+        vol.Optional("since"): cv.datetime,
+        vol.Optional("until"): cv.datetime,
+        vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
+    }
+)
+
+
+def _utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return dt_util.as_utc(value if value.tzinfo else dt_util.as_local(value))
 
 
 def _stop_only(entity_ids: list[str] | None) -> dict[str, ArrivalMode]:
@@ -196,7 +219,46 @@ def async_setup_services(hass: HomeAssistant) -> None:
             )
             coordinator.async_update_listeners()
 
+    async def get_history(call: ServiceCall) -> ServiceResponse:
+        """Past sessions, newest first: of the named guests, or of every guest."""
+        if any(call.data.get(key) for key in _TARGET_KEYS):
+            wanted = [(c, normalize_plate(p)) for c, p, _permit in _targets(hass, call)]
+        else:
+            entry_id = call.data.get(ATTR_CONFIG_ENTRY_ID)
+            coordinators = (
+                [_coordinator(hass, entry_id)]
+                if entry_id
+                else [
+                    e.runtime_data
+                    for e in hass.config_entries.async_entries(DOMAIN)
+                    if e.state is ConfigEntryState.LOADED
+                ]
+            )
+            wanted = [(c, None) for c in coordinators]
+        since, until = _utc(call.data.get("since")), _utc(call.data.get("until"))
+        found = {
+            (c.config_entry.entry_id, s.session_id): (c, s)
+            for c, plate in wanted
+            for s in c.history.sessions(plate=plate, since=since, until=until)
+        }
+        sessions = sorted(found.values(), key=lambda pair: pair[1].start, reverse=True)
+        sessions = sessions[: call.data["limit"]]
+        return {
+            "sessions": [
+                {**s.to_dict(), ATTR_CONFIG_ENTRY_ID: c.config_entry.entry_id} for c, s in sessions
+            ],
+            "count": len(sessions),
+            "total_cost": round(sum(s.cost or 0.0 for _c, s in sessions), 2),
+        }
+
     hass.services.async_register(DOMAIN, SERVICE_SET_GUEST, set_guest, SET_GUEST_SCHEMA)
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_HISTORY,
+        get_history,
+        HISTORY_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
     hass.services.async_register(DOMAIN, SERVICE_START_PARKING, start_parking, START_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_STOP_PARKING, stop_parking, STOP_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_ADD_GUEST, add_guest, ADD_SCHEMA)

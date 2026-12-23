@@ -68,6 +68,10 @@ const TEXT = {
     save: "Save",
     cancel: "Cancel",
     schedules: "Schedules",
+    history: "History",
+    noHistory: "No past parking yet. Sessions show up here once they have ended.",
+    showMore: "Show more",
+    monthTotal: "{month} · {total}",
     noSchedules: "No schedules yet.",
     noCalendar:
       "Schedules are kept in a Home Assistant calendar. Create one to start, or pick an existing calendar in the integration's options.",
@@ -154,6 +158,10 @@ const TEXT = {
     save: "Opslaan",
     cancel: "Annuleren",
     schedules: "Schema's",
+    history: "Geschiedenis",
+    noHistory: "Nog geen eerdere parkeersessies. Sessies verschijnen hier zodra ze zijn afgelopen.",
+    showMore: "Meer tonen",
+    monthTotal: "{month} · {total}",
     noSchedules: "Nog geen schema's.",
     noCalendar:
       "Schema's staan in een Home Assistant-agenda. Maak er een aan om te beginnen, of kies een bestaande agenda in de opties van de integratie.",
@@ -194,6 +202,8 @@ const REPEATS = {
   every4: "FREQ=WEEKLY;INTERVAL=4",
   monthly: "FREQ=MONTHLY",
 };
+// How many past sessions the page shows at first, and adds per "Show more".
+const HISTORY_PAGE = 20;
 // States in which an arrival device counts as home (as in arrival.py).
 const ARRIVED_STATES = new Set(["home", "on"]);
 
@@ -213,6 +223,7 @@ class ParkStartPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._overview = null;
     this._open = {}; // which guest has its arrival settings open
+    this._historyShown = {}; // account -> how many past sessions the page shows
     this._error = null;
     this._busy = false;
   }
@@ -514,7 +525,61 @@ class ParkStartPanel extends HTMLElement {
       <section class="card">
         <h2>${esc(t.schedules)}</h2>
         ${this._renderSchedules(account)}
+      </section>
+      <section class="card">
+        <h2>${esc(t.history)}</h2>
+        ${this._renderHistory(account)}
       </section>`;
+  }
+
+  // Past sessions, newest first, under a heading per month with its total.
+  _renderHistory(account) {
+    const t = this._t;
+    const all = account.history || [];
+    if (!all.length) return `<p class="muted">${esc(t.noHistory)}</p>`;
+    const shown = all.slice(0, this._historyShown[account.entry_id] || HISTORY_PAGE);
+    const months = new Map();
+    for (const session of all) {
+      const key = session.start.slice(0, 7);
+      months.set(key, (months.get(key) || 0) + (session.cost || 0));
+    }
+    let month = null;
+    const rows = shown.map((s) => {
+      const start = new Date(s.start);
+      const key = s.start.slice(0, 7);
+      const heading =
+        key !== month
+          ? `<h3 class="month">${esc(
+              this._fmt("monthTotal", {
+                month: start.toLocaleDateString(this._locale(), { month: "long", year: "numeric" }),
+                total: this._money(months.get(key)),
+              }),
+            )}</h3>`
+          : "";
+      month = key;
+      const day = start.toLocaleDateString(this._locale(), {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      });
+      const clock = (iso) =>
+        new Date(iso).toLocaleTimeString(this._locale(), { hour: "2-digit", minute: "2-digit" });
+      const hours = Math.floor(s.minutes / 60);
+      const duration = hours ? `${hours} h ${s.minutes % 60} min` : `${s.minutes} min`;
+      return `${heading}
+        <div class="past">
+          <div class="past-when">${esc(day)} · ${esc(clock(s.start))}–${esc(clock(s.end))}</div>
+          <div class="past-who"><span class="plate small">${esc(s.plate)}</span> ${esc(s.name || "")}</div>
+          <div class="past-cost">${esc(duration)} · ${esc(this._money(s.cost))}</div>
+        </div>`;
+    });
+    const more =
+      shown.length < all.length
+        ? `<button class="flat" data-action="history-more" data-entry="${esc(account.entry_id)}">${esc(
+            t.showMore,
+          )}</button>`
+        : "";
+    return rows.join("") + more;
   }
 
   _renderGuest(account, guest) {
@@ -776,6 +841,10 @@ class ParkStartPanel extends HTMLElement {
     const action = button.dataset.action;
     if (action === "refresh-devices") {
       await this._refreshDevices(button.closest("form"));
+    } else if (action === "history-more") {
+      const entry = button.dataset.entry;
+      this._historyShown[entry] = (this._historyShown[entry] || HISTORY_PAGE) + HISTORY_PAGE;
+      this._render();
     } else if (action === "toggle-settings") {
       this._open[button.dataset.key] = !this._open[button.dataset.key];
       this._render();
@@ -912,6 +981,13 @@ const STYLE = `
     text-align: center; }
   .chip { background: var(--secondary-background-color); border-radius: 10px; padding: 1px 8px; white-space: nowrap; }
   .device { margin-top: 4px; }
+  h3.month { font-size: 14px; font-weight: 500; color: var(--secondary-text-color); margin: 16px 0 4px; }
+  .past { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 8px 0;
+    border-bottom: 1px solid var(--divider-color); }
+  .past-when { grid-column: 1 / -1; font-size: 13px; color: var(--secondary-text-color); }
+  .past-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .past-cost { white-space: nowrap; text-align: right; }
+  .plate.small { font-size: 12px; padding: 0 6px; }
   .chip.away { color: var(--secondary-text-color); }
   .actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   .park-until { font-size: 13px; color: var(--secondary-text-color); }
@@ -950,6 +1026,11 @@ const STYLE = `
      wide as its longest option (a long guest name). */
   .grid > label { min-width: 0; }
   .grid input, .grid select { width: 100%; min-width: 0; box-sizing: border-box; }
+  /* iOS draws date and time fields natively at their own width, past the cell:
+     drop the native look so they size like any other field. */
+  .grid input[type="date"], .grid input[type="time"] { -webkit-appearance: none; appearance: none;
+    max-width: 100%; min-height: 2.4em; text-align: left; }
+  .grid input::-webkit-date-and-time-value { text-align: left; }
   .error { background: var(--error-color, #c62828); color: white; padding: 8px 12px; border-radius: 6px; }
   .switch input { width: 20px; height: 20px; }
   @media (max-width: 600px) { .settings { margin-left: 0; } }

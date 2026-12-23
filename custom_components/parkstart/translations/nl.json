@@ -256,6 +256,32 @@
           "description": "Device trackers, personen of binaire sensoren die thuis of aan zijn zolang de gast er is, zoals hun telefoons op je wifi. De eerste die aankomt start parkeren; het stopt als ze allemaal weg zijn. Leeg zet aankomst uit."
         }
       }
+    },
+    "get_history": {
+      "name": "Parkeergeschiedenis ophalen",
+      "description": "Geeft eerdere parkeersessies met hun kosten, nieuwste eerst: van de gekozen gasten, of van alle gasten.",
+      "fields": {
+        "license_plate": {
+          "name": "Kenteken",
+          "description": "Alleen de sessies van deze auto."
+        },
+        "since": {
+          "name": "Vanaf",
+          "description": "Alleen sessies die na dit moment eindigden."
+        },
+        "until": {
+          "name": "Tot",
+          "description": "Alleen sessies die voor dit moment begonnen."
+        },
+        "limit": {
+          "name": "Hoogstens",
+          "description": "Hoeveel sessies terug te geven."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het ParkStart-account, als je er meer dan één hebt."
+        }
+      }
     }
   }
 }

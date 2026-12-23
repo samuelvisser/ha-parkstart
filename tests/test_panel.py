@@ -26,6 +26,7 @@ async def test_overview_and_actions(
     assert account["permits"][0]["balance"] == 12.5
     assert [g["name"] for g in account["guests"]] == ["Visitor A", "YY111Y"]
     assert account["guests"][0]["entity_id"] == "switch.parking_xx000x"
+    assert account["history"] == []
 
     await client.send_json_auto_id(
         {
