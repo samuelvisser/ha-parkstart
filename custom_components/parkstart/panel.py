@@ -56,6 +56,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
         coordinator.guest_plates(), key=lambda p: _guest_order(coordinator, p, now)
     ):
         running = coordinator.running_session(plate.plate, plate.permit_id)
+        group, _ = _guest_order(coordinator, plate, now)
         settings = coordinator.guests.get(plate.plate) if coordinator.guests else GuestSettings()
         guests.append(
             {
@@ -63,6 +64,9 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                 "name": plate.name,
                 "label": plate.label,
                 "permit_id": plate.permit_id,
+                # Parked now, or about to be (within the undo time): the page lists
+                # these in a section of their own.
+                "parked": group == GROUP_PARKED,
                 "vehicle": plate.vehicle,
                 "color": plate.color,
                 "removable": plate.plate_id is not None,
@@ -137,17 +141,21 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
     }
 
 
+# The page's guest groups, in the order it lists them.
+GROUP_PARKED, GROUP_PLANNED, GROUP_OTHER = range(3)
+
+
 def _guest_order(coordinator: ParkStartCoordinator, plate: Plate, now: datetime) -> tuple[int, str]:
     """Parked cars first (or about to be), then cars with parking planned, then the rest;
     by name within each group."""
     if coordinator.running_session(plate.plate, plate.permit_id) or coordinator.pending_start(
         plate.plate
     ):
-        group = 0
+        group = GROUP_PARKED
     elif any(s.start > now for s in coordinator.sessions_for(plate.plate, plate.permit_id)):
-        group = 1
+        group = GROUP_PLANNED
     else:
-        group = 2
+        group = GROUP_OTHER
     return group, plate.name.casefold()
 
 

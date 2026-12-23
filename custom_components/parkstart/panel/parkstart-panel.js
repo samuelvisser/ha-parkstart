@@ -18,6 +18,9 @@ const TEXT = {
     costMonth: "Cost this month",
     portal: "Open ParkStart",
     guests: "Guests",
+    parkedNow: "Parked now",
+    otherGuests: "Other guests",
+    noOtherGuests: "Every guest is parked.",
     addHomekit: "Add to HomeKit",
     inHomekit: "In HomeKit",
     removeHomekit: "Remove from HomeKit",
@@ -86,6 +89,9 @@ const TEXT = {
     costMonth: "Kosten deze maand",
     portal: "ParkStart openen",
     guests: "Gasten",
+    parkedNow: "Nu geparkeerd",
+    otherGuests: "Andere gasten",
+    noOtherGuests: "Alle gasten staan geparkeerd.",
     addHomekit: "Naar HomeKit",
     inHomekit: "In HomeKit",
     removeHomekit: "Uit HomeKit halen",
@@ -340,6 +346,9 @@ class ParkStartPanel extends HTMLElement {
     const t = this._t;
     // The server leaves out resident permits (a resident's own car): only guests.
     const guests = account.guests;
+    // Parked guests (or about to be) get a section of their own, above the rest.
+    const parked = guests.filter((g) => g.parked);
+    const others = guests.filter((g) => !g.parked);
     const balances = account.permits
       .filter((p) => p.balance !== null && p.balance !== undefined)
       .map(
@@ -366,12 +375,20 @@ class ParkStartPanel extends HTMLElement {
         </div>
         ${account.last_update_success ? "" : `<div class="error">${esc(t.updateFailed)}</div>`}
       </section>
+      ${
+        parked.length
+          ? `<section class="card parked">
+        <h2>${esc(t.parkedNow)}</h2>
+        ${parked.map((g) => this._renderGuest(account, g)).join("")}
+      </section>`
+          : ""
+      }
       <section class="card">
-        <h2>${esc(t.guests)}</h2>
+        <h2>${esc(parked.length ? t.otherGuests : t.guests)}</h2>
         ${
-          guests.length
-            ? guests.map((g) => this._renderGuest(account, g)).join("")
-            : `<p class="muted">${esc(t.noGuests)}</p>`
+          others.length
+            ? others.map((g) => this._renderGuest(account, g)).join("")
+            : `<p class="muted">${esc(guests.length ? t.noOtherGuests : t.noGuests)}</p>`
         }
         <form class="row add" data-action="add-guest" data-entry="${esc(account.entry_id)}">
           <input name="plate" placeholder="${esc(t.plate)}" required maxlength="10" class="plate-input">
@@ -714,6 +731,8 @@ const STYLE = `
   .guest-text, .settings { overflow-wrap: anywhere; }
   .card { background: var(--card-background-color); border-radius: var(--ha-card-border-radius, 12px);
     box-shadow: var(--ha-card-box-shadow, none); border: 1px solid var(--divider-color); padding: 16px; }
+  .card.parked { border-color: var(--success-color, #2e7d32); border-width: 2px; }
+  .card.parked h2 { color: var(--success-color, #2e7d32); }
   h2 { margin: 0 0 12px; font-size: 18px; font-weight: 500; }
   h3 { margin: 20px 0 8px; font-size: 15px; font-weight: 500; }
   .stats { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
