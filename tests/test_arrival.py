@@ -109,21 +109,24 @@ async def test_restart_does_not_start_parking(
     assert portal_state.starts == []
 
 
-async def test_stop_only(
+async def test_stop_only_device(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:
-    """Stop only: arriving starts nothing, but leaving stops parking however it
-    was started (a guest who doesn't always come by car)."""
+    """A stop-only device (someone who doesn't always come by car) starts nothing,
+    but leaving while parked stops the parking, however it started. The guest's
+    other device still starts parking."""
     await _set_arrival(hass)
     await hass.services.async_call(
         DOMAIN,
         "set_guest",
-        {"entity_id": "switch.parking_xx000x", "arrival_mode": "stop_only"},
+        {"entity_id": "switch.parking_xx000x", "stop_only_entities": [PHONE]},
         blocking=True,
     )
     guests = entry.runtime_data.guests
-    assert guests.get("XX000X").arrival_mode == "stop_only"
-    assert guests.get("XX000X").arrival_entities == (PHONE, PHONE_2)
+    settings = guests.get("XX000X")
+    assert settings.mode(PHONE) == "stop_only"
+    assert settings.mode(PHONE_2) == "start_and_stop"
+    assert settings.arrival_entities == (PHONE, PHONE_2)
 
     hass.states.async_set(PHONE, "home")
     await hass.async_block_till_done()
@@ -135,13 +138,12 @@ async def test_stop_only(
     assert guests._leave_timers == {}
 
     # Parked by hand, then the phone comes and goes: parking stops after the delay.
+    hass.states.async_set(PHONE, "home")
+    await hass.async_block_till_done()
     await hass.services.async_call(
         "switch", "turn_on", {"entity_id": "switch.parking_xx000x"}, blocking=True
     )
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=16))
-    await hass.async_block_till_done()
-    assert len(portal_state.starts) == 1
-    hass.states.async_set(PHONE, "home")
     await hass.async_block_till_done()
     assert len(portal_state.starts) == 1
 
@@ -160,3 +162,17 @@ async def test_stop_only(
         await hass.async_block_till_done()
     assert len(portal_state.stops) == 1
     assert hass.states.get("switch.parking_xx000x").state == "off"
+
+    # The other phone still starts parking.
+    hass.states.async_set(PHONE_2, "home")
+    await hass.async_block_till_done()
+    assert len(portal_state.starts) == 2
+
+    # Dropping a device from the guest drops its mode too.
+    await hass.services.async_call(
+        DOMAIN,
+        "set_guest",
+        {"entity_id": "switch.parking_xx000x", "arrival_entities": [PHONE_2]},
+        blocking=True,
+    )
+    assert guests.get("XX000X").arrival_modes == {}

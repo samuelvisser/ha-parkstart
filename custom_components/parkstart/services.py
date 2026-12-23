@@ -17,7 +17,6 @@ from .api import normalize_plate
 from .arrival import ArrivalMode, GuestSettings
 from .const import (
     ATTR_ARRIVAL_ENTITIES,
-    ATTR_ARRIVAL_MODE,
     ATTR_CONFIG_ENTRY_ID,
     ATTR_DURATION,
     ATTR_END_TIME,
@@ -25,6 +24,7 @@ from .const import (
     ATTR_LICENSE_PLATE,
     ATTR_NAME,
     ATTR_PERMIT_ID,
+    ATTR_STOP_ONLY_ENTITIES,
     DOMAIN,
     SERVICE_ADD_GUEST,
     SERVICE_REMOVE_GUEST,
@@ -63,7 +63,7 @@ SET_GUEST_SCHEMA = vol.All(
             **_PLATE_OR_ENTITY,
             vol.Optional(ATTR_ARRIVAL_ENTITIES): vol.Any(None, "", cv.entity_ids),
             vol.Optional(ATTR_LEAVE_DELAY): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
-            vol.Optional(ATTR_ARRIVAL_MODE): vol.Coerce(ArrivalMode),
+            vol.Optional(ATTR_STOP_ONLY_ENTITIES): vol.Any(None, cv.entity_ids),
         }
     ),
     cv.has_at_least_one_key(*_TARGET_KEYS),
@@ -76,6 +76,11 @@ ADD_SCHEMA = vol.Schema(
         vol.Optional(ATTR_PERMIT_ID): vol.Coerce(int),
     }
 )
+
+
+def _stop_only(entity_ids: list[str] | None) -> dict[str, ArrivalMode]:
+    """The arrival modes for a set_guest call's stop_only_entities."""
+    return dict.fromkeys(entity_ids or (), ArrivalMode.STOP_ONLY)
 
 
 def _coordinator(hass: HomeAssistant, entry_id: str | None) -> ParkStartCoordinator:
@@ -184,7 +189,9 @@ def async_setup_services(hass: HomeAssistant) -> None:
                         call.data.get(ATTR_ARRIVAL_ENTITIES, current.arrival_entities) or ()
                     ),
                     leave_delay=call.data.get(ATTR_LEAVE_DELAY, current.leave_delay),
-                    arrival_mode=call.data.get(ATTR_ARRIVAL_MODE, current.arrival_mode),
+                    arrival_modes=_stop_only(call.data[ATTR_STOP_ONLY_ENTITIES])
+                    if ATTR_STOP_ONLY_ENTITIES in call.data
+                    else current.arrival_modes,
                 ),
             )
             coordinator.async_update_listeners()

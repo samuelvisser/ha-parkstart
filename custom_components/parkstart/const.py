@@ -86,7 +86,7 @@ ATTR_CONFIG_ENTRY_ID: Final = "config_entry_id"
 ATTR_PERMIT_ID: Final = "permit_id"
 ATTR_ARRIVAL_ENTITIES: Final = "arrival_entities"
 ATTR_LEAVE_DELAY: Final = "leave_delay"
-ATTR_ARRIVAL_MODE: Final = "arrival_mode"
+ATTR_STOP_ONLY_ENTITIES: Final = "stop_only_entities"
 
 SERVICE_START_PARKING: Final = "start_parking"
 SERVICE_STOP_PARKING: Final = "stop_parking"

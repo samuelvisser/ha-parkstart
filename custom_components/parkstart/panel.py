@@ -90,7 +90,7 @@ def _account(hass: HomeAssistant, coordinator: ParkStartCoordinator) -> dict[str
                 ],
                 "arrival_entities": list(settings.arrival_entities),
                 "leave_delay": settings.leave_delay,
-                "arrival_mode": str(settings.arrival_mode),
+                "arrival_modes": {e: str(m) for e, m in settings.arrival_modes.items()},
                 "permit_type": coordinator.permit_type(plate.permit_id),
                 "in_homekit": homekit.shows_all(bridge, _guest_entities(hass, coordinator, plate))
                 if bridge
@@ -290,7 +290,7 @@ async def ws_remove_guest(
         vol.Required("plate"): str,
         vol.Optional("arrival_entities"): vol.Any(None, cv.entity_ids),
         vol.Optional("leave_delay"): vol.All(vol.Coerce(int), vol.Range(min=0, max=1440)),
-        vol.Optional("arrival_mode"): vol.Coerce(ArrivalMode),
+        vol.Optional("arrival_modes"): {cv.entity_id: vol.Coerce(ArrivalMode)},
     }
 )
 async def ws_guest_settings(
@@ -303,7 +303,7 @@ async def ws_guest_settings(
         GuestSettings(
             arrival_entities=tuple(msg.get("arrival_entities", current.arrival_entities) or ()),
             leave_delay=msg.get("leave_delay", current.leave_delay),
-            arrival_mode=msg.get("arrival_mode", current.arrival_mode),
+            arrival_modes=msg.get("arrival_modes", current.arrival_modes),
         ),
     )
     coordinator.async_update_listeners()

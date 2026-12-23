@@ -22,7 +22,7 @@ HomeKit Bridge) or Google Home, on a schedule, or automatically when their phone
   skipped; the rhythm stays as it is.
 - **Arrival.** Give a guest one or more arrival devices, such as their phones as your router sees
   them. Parking starts when the first comes home and stops once all have been away for a while.
-  For a guest who doesn't always come by car, let them only stop parking when they leave.
+  A device of someone who doesn't always come by car can be set to only stop parking.
 - **ParkStart page in the sidebar** to manage guests, schedules and arrival devices.
 - **Time limits.** Parking started by hand and parking started automatically each have a longest
   time (a week and a day by default); a session past its limit is stopped. Resident permits, such as
@@ -113,10 +113,11 @@ to home, and the parking it started stops once all of them have been away for th
 other way is never stopped by a departure. Returning from *unavailable* (a restart) does not count as
 an arrival.
 
-For a guest who sometimes comes by bike or bus, set *What the devices do* to *Only stop parking when
-they leave* (`arrival_mode: stop_only` in `parkstart.set_guest`). Arriving then starts nothing, but
-when all of their devices have been away for the delay while the car is parked, the parking stops,
-however it was started: leaving while parked means leaving by car.
+Each picked device either *starts and stops parking* (the default) or *only stops parking*, for
+someone who sometimes comes by bike or bus (`stop_only_entities` in `parkstart.set_guest`). Such a
+device starts nothing when it arrives, but when it leaves while the car is parked, the parking stops
+once all of the guest's devices have been away for the delay, however it was started: leaving while
+parked means leaving by car.
 
 Phones use a private Wi-Fi address per network. Ask your guest to keep it fixed for your network
 (iPhone: Settings › Wi-Fi › ⓘ › Private Wi-Fi Address › Fixed).
@@ -160,7 +161,7 @@ Nederlands) for its messages.
 | `parkstart.stop_parking` | Stop parking. |
 | `parkstart.add_guest` | Save a plate with a name in ParkStart. |
 | `parkstart.remove_guest` | Remove a saved plate from ParkStart. |
-| `parkstart.set_guest` | Set a guest's arrival devices, arrival mode and leave delay. |
+| `parkstart.set_guest` | Set a guest's arrival devices, which of them only stop parking, and the leave delay. |
 
 ```yaml
 action: parkstart.start_parking
