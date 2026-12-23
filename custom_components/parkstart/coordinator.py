@@ -26,7 +26,6 @@ from .api import (
     ParkStartClient,
     ParkStartConnectionError,
     ParkStartError,
-    ParkStartSignedOutError,
     Permit,
     Plate,
     normalize_plate,
@@ -287,14 +286,6 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                     _LOGGER.debug("No balance for permit %s: %s", permit.permit_id, err)
         except ParkStartAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
-        except ParkStartSignedOutError as err:
-            if self.data is None:
-                raise UpdateFailed(str(err)) from err
-            # Someone uses the account elsewhere. Keep showing what was last read
-            # instead of making every switch unavailable: a start reads the sessions
-            # afresh before it pays for anything, so this can't cause a duplicate.
-            _LOGGER.info("Keeping the last ParkStart data: %s", err)
-            return self.data
         except ParkStartError as err:
             raise UpdateFailed(str(err)) from err
 

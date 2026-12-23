@@ -480,15 +480,15 @@ async def test_failed_start_tells(
     assert not any("Visitor A" in n["message"] for n in notifications.values())
 
 
-async def test_signed_out_keeps_entities(
+async def test_signed_out_start_logs_in(
     hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
 ) -> None:
-    """While signed out (a 403 here), entities keep their last state instead of
-    all turning unavailable; a start still logs in at once."""
+    """While signed out (a 403 here), entities are unavailable, so it shows that
+    parking can't be done from Home Assistant now; a start still logs in at once."""
     portal_state.forbidden = True
     await entry.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert hass.states.get("switch.parking_xx000x").state == "off"
+    assert hass.states.get("switch.parking_xx000x").state == "unavailable"
     assert portal_state.logins == 1
 
     await entry.runtime_data.async_start("XX000X", dt_util.utcnow() + timedelta(hours=2))

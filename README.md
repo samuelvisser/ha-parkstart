@@ -184,8 +184,8 @@ portal's website and re-authenticate in Home Assistant.
 A ParkStart account can be logged in at one place at a time: logging in from Home Assistant signs
 you out on the website or app, and logging in there signs Home Assistant out. So after a login
 elsewhere, Home Assistant waits before it logs in again for its updates (*Pause after a login
-elsewhere*, 15 minutes by default). Meanwhile its entities keep showing what it last read. Starting
-and stopping parking, from a switch, a schedule or an action, never waits: it logs in right away,
+elsewhere*, 15 minutes by default), and its entities are unavailable meanwhile, so it's clear that
+Home Assistant can't park right now. Starting and stopping parking, from a switch, a schedule or an action, never waits: it logs in right away,
 and before a start it reads the running sessions afresh, so a session started in the app is never
 paid for twice. The portal sometimes answers a signed-out session with "403 Forbidden" instead of
 its login page; Home Assistant treats that the same way.
