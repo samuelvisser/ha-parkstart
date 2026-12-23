@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.const import STATE_HOME, STATE_NOT_HOME, STATE_OFF, STATE_ON
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 from homeassistant.helpers.storage import Store
@@ -63,15 +64,33 @@ def switched_off_devices(hass: HomeAssistant) -> list[dict[str, Any]]:
         and entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
     ]
     found.sort(key=lambda entry: entry.created_at, reverse=True)
-    return [
-        {
-            "entity_id": entry.entity_id,
-            "name": entry.name or entry.original_name or "",
-            "created_at": entry.created_at.isoformat(),
-            "new": entry.created_at >= since,
-        }
-        for entry in found
-    ]
+    devices = dr.async_get(hass)
+    result = []
+    for entry in found:
+        device = devices.async_get(entry.device_id) if entry.device_id else None
+        result.append(
+            {
+                "entity_id": entry.entity_id,
+                # A router's client often has no entity name, only a device name.
+                "name": entry.name
+                or entry.original_name
+                or (device and (device.name_by_user or device.name))
+                or "",
+                "mac": _mac(device),
+                "created_at": entry.created_at.isoformat(),
+                "new": entry.created_at >= since,
+            }
+        )
+    return result
+
+
+def _mac(device: dr.DeviceEntry | None) -> str:
+    """A device's network (Wi-Fi) address, as its integration registered it."""
+    if device is None:
+        return ""
+    return next(
+        (value for kind, value in device.connections if kind == dr.CONNECTION_NETWORK_MAC), ""
+    )
 
 
 class ArrivalMode(StrEnum):

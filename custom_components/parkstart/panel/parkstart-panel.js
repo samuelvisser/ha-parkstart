@@ -61,7 +61,7 @@ const TEXT = {
     refreshList: "Refresh list",
     allDevices: "Everything else",
     selected: "Picked",
-    search: "Search devices",
+    search: "Search by name or Wi-Fi address",
     joined: "joined {time}",
     leaveDelay: "Stop after leaving (minutes)",
     save: "Save",
@@ -146,7 +146,7 @@ const TEXT = {
     refreshList: "Lijst vernieuwen",
     allDevices: "Overige",
     selected: "Gekozen",
-    search: "Zoek apparaten",
+    search: "Zoek op naam of wifi-adres",
     joined: "verbonden {time}",
     leaveDelay: "Stoppen na vertrek (minuten)",
     save: "Opslaan",
@@ -331,6 +331,10 @@ class ParkStartPanel extends HTMLElement {
     // can't tell whether they are online. Picking one switches it on.
     const added = Object.fromEntries((this._overview?.switched_off_devices || []).map((d) => [d.entity_id, d]));
     const name = (id) => states[id]?.attributes.friendly_name || added[id]?.name || id;
+    // The device's Wi-Fi (MAC) address, when the router tells it: shown, and
+    // searchable with or without separators, since phones not added to Home
+    // Assistant often have no name.
+    const mac = (id) => (states[id]?.attributes.mac || added[id]?.mac || "").toLowerCase();
     // Each picked device says what it does; the choice shows once it is picked.
     const mode = (id) =>
       `<select class="pick-mode" data-mode="${esc(id)}" aria-label="${esc(this._t.arrivalMode)}">
@@ -344,11 +348,13 @@ class ParkStartPanel extends HTMLElement {
           .join("")}
       </select>`;
     const option = (id, extra = "") =>
-      `<div class="pick" data-search="${esc(`${name(id)} ${id}`.toLowerCase())}">
+      `<div class="pick" data-search="${esc(
+        `${name(id)} ${id} ${mac(id)} ${mac(id).replace(/[^0-9a-f]/g, "")}`.toLowerCase(),
+      )}">
         <label>
           <input type="checkbox" name="arrival_entities" value="${esc(id)}" ${selected.includes(id) ? "checked" : ""}>
           <span><span class="pick-name">${esc(name(id))}${esc(extra)}</span>
-          <span class="pick-id">${esc(id)}</span></span>
+          <span class="pick-id">${esc([id, mac(id)].filter(Boolean).join(" · "))}</span></span>
         </label>
         ${mode(id)}
       </div>`;
@@ -717,7 +723,11 @@ class ParkStartPanel extends HTMLElement {
       input.addEventListener("input", () => {
         const words = input.value.toLowerCase().split(/\s+/).filter(Boolean);
         input.closest(".field").querySelectorAll(".pick").forEach((pick) => {
-          pick.hidden = !words.every((word) => pick.dataset.search.includes(word));
+          // A Wi-Fi address matches however it is written (aa:bb, aa-bb, aabb).
+          pick.hidden = !words.every(
+            (word) =>
+              pick.dataset.search.includes(word) || pick.dataset.search.includes(word.replace(/[:.-]/g, "")),
+          );
         });
         input.closest(".field").querySelectorAll(".pick-group").forEach((group) => {
           group.hidden = !group.querySelector(".pick:not([hidden])");
