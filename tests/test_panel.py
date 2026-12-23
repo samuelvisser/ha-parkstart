@@ -216,3 +216,5 @@ async def test_parked_guests_first(
     account = (await client.receive_json())["event"]["accounts"][0]
     assert [g["name"] for g in account["guests"]] == ["YY111Y", "Visitor A"]
     assert account["guests"][0]["session"] is not None
+    # The page shows parked guests in a section of their own.
+    assert [g["parked"] for g in account["guests"]] == [True, False]
