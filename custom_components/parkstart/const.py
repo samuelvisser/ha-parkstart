@@ -72,6 +72,8 @@ EVENT_SESSION_STARTED: Final = f"{DOMAIN}_session_started"
 EVENT_SESSION_ENDED: Final = f"{DOMAIN}_session_ended"
 EVENT_SCHEDULE_FAILED: Final = f"{DOMAIN}_schedule_failed"
 EVENT_LIMIT_REACHED: Final = f"{DOMAIN}_limit_reached"
+# A limit alert nobody acknowledged yet, fired again after a restart.
+EVENT_LIMIT_ALERT_OPEN: Final = f"{DOMAIN}_limit_alert_open"
 EVENT_START_FAILED: Final = f"{DOMAIN}_start_failed"
 
 # How a session was started, for its time limit.
@@ -94,3 +96,4 @@ SERVICE_ADD_GUEST: Final = "add_guest"
 SERVICE_REMOVE_GUEST: Final = "remove_guest"
 SERVICE_SET_GUEST: Final = "set_guest"
 SERVICE_GET_HISTORY: Final = "get_history"
+SERVICE_ACKNOWLEDGE_LIMIT_ALERT: Final = "acknowledge_limit_alert"

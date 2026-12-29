@@ -14,15 +14,18 @@ from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.event import async_call_later, async_track_point_in_utc_time
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
+from .alerts import LimitAlerts
 from .api import (
     Balance,
     ParkingSession,
     ParkStartAuthError,
+    ParkStartBlockedError,
     ParkStartClient,
     ParkStartConnectionError,
     ParkStartError,
@@ -89,6 +92,8 @@ type ParkStartConfigEntry = ConfigEntry[ParkStartCoordinator]
 # Reading the portal's history: first a while after setup, again after a session
 # ended (for its final cost) and every few hours; overlapping the last read.
 HISTORY_FIRST_READ = timedelta(minutes=1)
+# How often to try while the portal's firewall blocks every request.
+BLOCKED_INTERVAL = timedelta(minutes=30)
 HISTORY_AFTER_END = timedelta(minutes=2)
 HISTORY_READ_EVERY = timedelta(hours=6)
 HISTORY_RETRY = timedelta(minutes=30)
@@ -138,6 +143,8 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             update_interval=timedelta(minutes=minutes),
         )
         self.client = client
+        self._normal_interval = timedelta(minutes=minutes)
+        self.blocked = False
         self._end_timer: CALLBACK_TYPE | None = None
         self._pending_source: dict[str, str] = {}
         self._cost_store: Store[dict[str, float | str]] = Store(
@@ -147,6 +154,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
             hass, 1, f"{DOMAIN}.{entry.entry_id}.session_kinds"
         )
         self.history = ParkingHistory(hass, entry.entry_id)
+        self.limit_alerts = LimitAlerts(hass, entry.entry_id)
         self._history_timer: CALLBACK_TYPE | None = None
         # Session id -> how it was started (manual or automatic), for its limit.
         self.session_kinds: dict[int, str] = {}
@@ -165,6 +173,7 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         kinds = await self._kind_store.async_load() or {}
         self.session_kinds = {int(k): v for k, v in kinds.items()}
         await self.history.async_load()
+        await self.limit_alerts.async_load()
 
     def _save_kinds(self) -> None:
         self._kind_store.async_delay_save(
@@ -260,13 +269,13 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                 continue
             stopped = True
             _LOGGER.warning("Stopped parking for %s: it passed the %s limit", session.plate, kind)
-            self.hass.bus.async_fire(
-                EVENT_LIMIT_REACHED,
-                {
-                    **self._event_data(session, SOURCE_HOME_ASSISTANT),
-                    "limit_hours": self.limit_for(kind).total_seconds() / 3600,
-                },
-            )
+            alert = {
+                **self._event_data(session, SOURCE_HOME_ASSISTANT),
+                "limit_hours": self.limit_for(kind).total_seconds() / 3600,
+            }
+            # Kept until acknowledged, so the alert carries on after a restart.
+            self.limit_alerts.add(alert)
+            self.hass.bus.async_fire(EVENT_LIMIT_REACHED, alert)
         if stopped:
             await self.async_request_refresh()
 
@@ -281,6 +290,31 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
         self._cost_store.async_delay_save(
             lambda: {"month": self.cost_month, "total": self.cost_total}, 1
         )
+
+    @callback
+    def _set_blocked(self, blocked: bool) -> None:
+        """While the portal's firewall blocks us, say so in Repairs and ask less
+        often: every request is refused anyway, and many may keep the block."""
+        issue_id = f"portal_blocked_{self.config_entry.entry_id}"
+        if blocked == self.blocked:
+            return
+        self.blocked = blocked
+        if blocked:
+            _LOGGER.warning("The ParkStart portal's firewall blocks Home Assistant")
+            self.update_interval = BLOCKED_INTERVAL
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.ERROR,
+                translation_key="portal_blocked",
+                translation_placeholders={"portal": self.client.base_url},
+            )
+        else:
+            _LOGGER.info("The ParkStart portal answers again")
+            self.update_interval = self._normal_interval
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     @callback
     def schedule_history_read(self, delay: timedelta = HISTORY_FIRST_READ) -> None:
@@ -352,8 +386,12 @@ class ParkStartCoordinator(DataUpdateCoordinator[ParkStartData]):
                     _LOGGER.debug("No balance for permit %s: %s", permit.permit_id, err)
         except ParkStartAuthError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
+        except ParkStartBlockedError as err:
+            self._set_blocked(True)
+            raise UpdateFailed(str(err)) from err
         except ParkStartError as err:
             raise UpdateFailed(str(err)) from err
+        self._set_blocked(False)
 
         now = dt_util.utcnow()
         sessions = [s for s in sessions if s.end > now]

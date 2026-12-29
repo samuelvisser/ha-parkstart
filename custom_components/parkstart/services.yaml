@@ -161,3 +161,15 @@ get_history:
       selector:
         config_entry:
           integration: parkstart
+
+acknowledge_limit_alert:
+  fields:
+    session_id:
+      selector:
+        number:
+          min: 0
+          mode: box
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: parkstart

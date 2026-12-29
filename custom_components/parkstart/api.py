@@ -89,6 +89,10 @@ class ParkStartRequestError(ParkStartError):
     """The portal refused a request, with its own message."""
 
 
+class ParkStartBlockedError(ParkStartConnectionError):
+    """The portal's web firewall blocks this client's requests."""
+
+
 class ParkStartSignedOutError(ParkStartError):
     """Someone else logged in to the account; reads wait before logging in again."""
 
@@ -124,6 +128,11 @@ def _from_portal_time(value: str) -> datetime:
     if parsed.tzinfo is None:
         parsed = parsed.replace(tzinfo=PORTAL_TIMEZONE)
     return parsed
+
+
+def _blocked(text: str) -> bool:
+    """Whether an answer is the portal's web firewall refusing the request."""
+    return "Web Page Blocked" in text[:500] and "attack_ID" in text[:1000]
 
 
 def _messages(result: dict[str, Any]) -> str:
@@ -333,9 +342,14 @@ class ParkStartClient:
         self._logged_in = False
         try:
             async with self._session.get(self._url("/"), timeout=REQUEST_TIMEOUT) as resp:
+                page = await resp.text()
+                if _blocked(page):
+                    raise ParkStartBlockedError(
+                        "The portal's firewall blocked the login page; "
+                        "the portal's operator can allow it"
+                    )
                 if resp.status != 200:
                     raise ParkStartConnectionError(f"Login page answered {resp.status}")
-                page = await resp.text()
                 page_url = str(resp.url)
 
             if captcha_required(page):
@@ -439,6 +453,12 @@ class ParkStartClient:
             except (aiohttp.ClientError, TimeoutError) as err:
                 raise ParkStartConnectionError(f"Could not reach the portal: {err}") from err
 
+            if _blocked(text):
+                # Not processed, and not a sign-out: logging in again would not help.
+                raise ParkStartBlockedError(
+                    f"The portal's firewall blocked {path} (HTTP {status}); "
+                    "the portal's operator can allow it"
+                )
             # A redirect or a refusal (403, which the portal also answers with to
             # a session it no longer accepts) means the request was not processed.
             refused = status in (301, 302, 303, 401, 403)

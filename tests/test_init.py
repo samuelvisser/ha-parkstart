@@ -619,3 +619,51 @@ async def test_history_read_from_portal(
     assert history[0].cost == 0.51
     assert history[0].name == "Visitor A"
     assert history[0].started_by == "manual"
+
+
+async def test_firewall_block_is_reported(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A firewall block shows in Repairs and slows the updates, until it is lifted."""
+    from homeassistant.helpers import issue_registry as ir
+
+    coordinator = entry.runtime_data
+    normal = coordinator.update_interval
+    portal_state.blocked = True
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.parking_xx000x").state == "unavailable"
+    issue_id = f"portal_blocked_{entry.entry_id}"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is not None
+    assert coordinator.update_interval == timedelta(minutes=30)
+
+    portal_state.blocked = False
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get("switch.parking_xx000x").state == "off"
+    assert ir.async_get(hass).async_get_issue(DOMAIN, issue_id) is None
+    assert coordinator.update_interval == normal
+
+
+async def test_limit_alert_survives_restart(
+    hass: HomeAssistant, entry: MockConfigEntry, portal_state: PortalState
+) -> None:
+    """A limit alert nobody acknowledged is fired again once Home Assistant has started."""
+    coordinator = entry.runtime_data
+    coordinator.limit_alerts.add({"session_id": 42, "license_plate": "XX000X"})
+    opened = async_capture_events(hass, "parkstart_limit_alert_open")
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=5))
+    await hass.async_block_till_done()
+
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert [e.data["session_id"] for e in opened] == [42]
+
+    await hass.services.async_call(
+        DOMAIN, "acknowledge_limit_alert", {"session_id": 42}, blocking=True
+    )
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=10))
+    await hass.async_block_till_done()
+    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(opened) == 1

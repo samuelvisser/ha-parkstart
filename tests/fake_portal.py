@@ -66,6 +66,9 @@ class PortalState:
     # Answer 403 to the current login, as the real portal sometimes does to a
     # session it signed out, until the next login.
     forbidden: bool = False
+    # Answer every request as the portal's web firewall does when it blocks a client.
+    blocked: bool = False
+    requests: int = 0
     has_lp_management: bool = True
     start_answer: dict[str, Any] = field(default_factory=lambda: {"successful": True})
     next_session_id: int = 3000001
@@ -250,7 +253,21 @@ def make_app(state: PortalState) -> web.Application:
         state.sessions = [s for s in state.sessions if s["id"] != body["parkingSessionId"]]
         return web.json_response({"successful": True})
 
-    app = web.Application()
+    @web.middleware
+    async def firewall(request: web.Request, handler: Any) -> web.StreamResponse:
+        state.requests += 1
+        if state.blocked:
+            return web.json_response(
+                {
+                    "page_title": "Web Page Blocked!",
+                    "display_message": "The page cannot be displayed.",
+                    "attack_ID": "20000008",
+                },
+                status=500,
+            )
+        return await handler(request)
+
+    app = web.Application(middlewares=[firewall])
     app.add_routes(routes)
     return app
 

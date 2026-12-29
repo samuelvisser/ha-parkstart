@@ -282,6 +282,26 @@
           "description": "The ParkStart account, when you have more than one."
         }
       }
+    },
+    "acknowledge_limit_alert": {
+      "name": "Acknowledge time-limit alert",
+      "description": "Stops a time-limit alert from coming back after a restart, as tapping \"Got it\" does.",
+      "fields": {
+        "session_id": {
+          "name": "Session",
+          "description": "The session of the alert, from its event. Leave empty for all."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "The ParkStart account, when you have more than one."
+        }
+      }
+    }
+  },
+  "issues": {
+    "portal_blocked": {
+      "title": "ParkStart's firewall blocks Home Assistant",
+      "description": "The ParkStart portal ({portal}) answers every request from Home Assistant with \"Web Page Blocked!\" from its web firewall, so parking can't be read, started or stopped from Home Assistant. Home Assistant doesn't log in or try harder while this lasts; it checks every 30 minutes and this message goes away once the portal answers again. Only the portal's operator (usually the municipality's parking department) can lift the block: ask them to allow Home Assistant."
     }
   }
 }

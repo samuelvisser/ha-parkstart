@@ -32,6 +32,7 @@ from .const import (
     ATTR_PERMIT_ID,
     ATTR_STOP_ONLY_ENTITIES,
     DOMAIN,
+    SERVICE_ACKNOWLEDGE_LIMIT_ALERT,
     SERVICE_ADD_GUEST,
     SERVICE_GET_HISTORY,
     SERVICE_REMOVE_GUEST,
@@ -91,6 +92,14 @@ HISTORY_SCHEMA = vol.Schema(
         vol.Optional("since"): cv.datetime,
         vol.Optional("until"): cv.datetime,
         vol.Optional("limit", default=50): vol.All(vol.Coerce(int), vol.Range(min=1, max=1000)),
+    }
+)
+
+
+ACKNOWLEDGE_SCHEMA = vol.Schema(
+    {
+        vol.Optional("session_id"): vol.Coerce(int),
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): cv.string,
     }
 )
 
@@ -256,7 +265,17 @@ def async_setup_services(hass: HomeAssistant) -> None:
             "total_cost": round(sum(s.cost or 0.0 for _c, s in sessions), 2),
         }
 
+    async def acknowledge_limit_alert(call: ServiceCall) -> None:
+        """Stop a time-limit alert (all, without a session id) from coming back."""
+        entry_id = call.data.get(ATTR_CONFIG_ENTRY_ID)
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            if entry.state is ConfigEntryState.LOADED and entry_id in (None, entry.entry_id):
+                entry.runtime_data.limit_alerts.acknowledge(call.data.get("session_id"))
+
     hass.services.async_register(DOMAIN, SERVICE_SET_GUEST, set_guest, SET_GUEST_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_ACKNOWLEDGE_LIMIT_ALERT, acknowledge_limit_alert, ACKNOWLEDGE_SCHEMA
+    )
     hass.services.async_register(
         DOMAIN,
         SERVICE_GET_HISTORY,

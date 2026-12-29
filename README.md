@@ -153,7 +153,7 @@ Messages are up to you, through automations. Three blueprints come with the inte
 | Blueprint | What it does |
 | --- | --- |
 | [Parking notifications](blueprints/automation/parkstart/parking_notifications.yaml) | Notify when guest parking starts, ends or a visit can't start, optionally only for manual or automatic parking. |
-| [Time limit alert](blueprints/automation/parkstart/limit_alert.yaml) | A critical alert when a limit stopped parking, repeated until someone taps *Got it*, then cleared on every phone. |
+| [Time limit alert](blueprints/automation/parkstart/limit_alert.yaml) | A critical alert when a limit stopped parking, repeated until someone taps *Got it*, then cleared on every phone. A restart doesn't end it. |
 | [Long parking reminder](blueprints/automation/parkstart/long_parking_reminder.yaml) | Remind you when a guest has been parked for a while (10 hours by default), then every few hours (5), with optional quiet hours. |
 
 Import one under **Settings › Automations & scenes › Blueprints › Import blueprint** with its link
@@ -177,6 +177,7 @@ portal's version when it arrives.
 | `parkstart.add_guest` | Save a plate with a name in ParkStart. |
 | `parkstart.remove_guest` | Remove a saved plate from ParkStart. |
 | `parkstart.set_guest` | Set a guest's arrival devices, which of them only stop parking, and the leave delay. |
+| `parkstart.acknowledge_limit_alert` | Stop a time-limit alert from coming back after a restart (the alert blueprint calls it on *Got it*). |
 | `parkstart.get_history` | Return past sessions with their cost, newest first: for guests or a plate, in a period (`since`, `until`), at most `limit`. |
 
 ```yaml
@@ -207,6 +208,14 @@ automation editor. Session events carry `started_by` (`manual` or `automatic`), 
 schedule or arrival), with the `reason`; Home Assistant also shows a notification for it. A scheduled
 visit whose start failed also fires `parkstart_schedule_failed`, with `start_failed: true`, so
 automations can tell it only once.
+
+A `parkstart_limit_reached` alert is kept until `parkstart.acknowledge_limit_alert` is called for it
+(for a day at most). After a restart it fires again as `parkstart_limit_alert_open`, with the same
+data, so an alert that repeats until acknowledged carries on.
+
+If the portal's web firewall blocks Home Assistant ("Web Page Blocked!"), the integration says so in
+**Settings › Repairs**, its entities become unavailable and it checks only every 30 minutes, without
+logging in, until the portal answers again. Only the portal's operator can lift such a block.
 
 ## How it works
 
