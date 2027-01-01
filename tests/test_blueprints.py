@@ -83,6 +83,7 @@ async def test_limit_alert_repeats_until_acknowledged(hass: HomeAssistant) -> No
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
     calls = async_mock_service(hass, "notify", "phone")
+    acks = async_mock_service(hass, "parkstart", "acknowledge_limit_alert")
     await _automation(
         hass, "limit_alert", {"notify_services": ["notify.phone"], "repeat_minutes": 10}
     )
@@ -101,9 +102,16 @@ async def test_limit_alert_repeats_until_acknowledged(hass: HomeAssistant) -> No
     hass.bus.async_fire("mobile_app_notification_action", {"action": action})
     await _settle()
     assert calls[-1].data["message"] == "clear_notification"
+    assert [c.data for c in acks] == [{"session_id": 7, "config_entry_id": "x"}]
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=30))
     await _settle()
     assert len(calls) == 3
+
+    # After a restart the integration fires the open alert again: it starts over.
+    hass.bus.async_fire("parkstart_limit_alert_open", _session(limit_hours=24))
+    await _settle()
+    assert len(calls) == 4
+    assert calls[-1].data["data"]["push"]["interruption-level"] == "critical"
 
 
 @pytest.mark.usefixtures("blueprints")

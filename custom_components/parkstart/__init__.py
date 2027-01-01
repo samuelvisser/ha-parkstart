@@ -76,6 +76,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ParkStartConfigEntry) ->
     # Start parking for calendar visits only once everything has loaded, so
     # the calendars are there and a visit under way is not missed.
     async def start_schedule(_hass: HomeAssistant) -> None:
+        # Automations have loaded too: start again the limit alerts a restart cut off.
+        coordinator.limit_alerts.fire_open()
         await schedule.async_refresh()
 
     entry.async_on_unload(async_at_started(hass, start_schedule))

@@ -24,6 +24,9 @@
     }
   },
   "services": {
+    "acknowledge_limit_alert": {
+      "service": "mdi:bell-check"
+    },
     "get_history": {
       "service": "mdi:history"
     },

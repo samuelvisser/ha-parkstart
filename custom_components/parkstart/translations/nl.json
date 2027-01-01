@@ -282,6 +282,26 @@
           "description": "Het ParkStart-account, als je er meer dan één hebt."
         }
       }
+    },
+    "acknowledge_limit_alert": {
+      "name": "Melding tijdslimiet bevestigen",
+      "description": "Zorgt dat een melding over de tijdslimiet na een herstart niet terugkomt, zoals tikken op \"Begrepen\".",
+      "fields": {
+        "session_id": {
+          "name": "Sessie",
+          "description": "De sessie van de melding, uit het event. Laat leeg voor alle."
+        },
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Het ParkStart-account, als je er meer dan één hebt."
+        }
+      }
+    }
+  },
+  "issues": {
+    "portal_blocked": {
+      "title": "De firewall van ParkStart blokkeert Home Assistant",
+      "description": "Het ParkStart-portaal ({portal}) beantwoordt elk verzoek van Home Assistant met \"Web Page Blocked!\" van zijn webfirewall, dus parkeren kan niet vanuit Home Assistant worden gelezen, gestart of gestopt. Home Assistant logt niet in en probeert niet harder zolang dit duurt; het kijkt elke 30 minuten en deze melding verdwijnt zodra het portaal weer antwoordt. Alleen de beheerder van het portaal (meestal de afdeling parkeren van de gemeente) kan de blokkade opheffen: vraag hen Home Assistant toe te laten."
     }
   }
 }

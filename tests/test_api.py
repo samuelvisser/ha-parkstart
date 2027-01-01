@@ -8,6 +8,7 @@ import pytest
 
 from custom_components.parkstart.api import (
     ParkStartAuthError,
+    ParkStartBlockedError,
     ParkStartCaptchaError,
     ParkStartClient,
     ParkStartConnectionError,
@@ -263,4 +264,18 @@ async def test_history_waits_when_signed_out(
     portal_state.expire_next = True
     with pytest.raises(ParkStartSignedOutError):
         await client.async_get_history(datetime(2026, 1, 1, tzinfo=UTC))
+    assert portal_state.logins == 1
+
+
+async def test_firewall_block(client: ParkStartClient, portal_state: PortalState) -> None:
+    """The portal's firewall blocking us is neither a sign-out nor a reason to log in."""
+    permit = (await client.async_get_permits())[0]
+    portal_state.blocked = True
+    with pytest.raises(ParkStartBlockedError):
+        await client.async_get_plates(permit)
+    assert portal_state.logins == 1
+    # A fresh client doesn't get as far as sending the password.
+    other = ParkStartClient(client._session, client.base_url, EMAIL, PASSWORD)
+    with pytest.raises(ParkStartBlockedError):
+        await other.async_get_permits()
     assert portal_state.logins == 1
